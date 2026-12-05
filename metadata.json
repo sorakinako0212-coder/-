@@ -1,0 +1,6 @@
+{
+  "name": "SIX-SLOT TACTICAL FPS",
+  "description": "High-FPS 3D first-person shooter with 6 specialized weapon slots, 24 rank 1-to-5 weapons, and fast-paced arena combat.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

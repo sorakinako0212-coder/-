@@ -1,0 +1,2235 @@
+import express from 'express';
+import http from 'node:http';
+import path from 'node:path';
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { WebSocketServer, WebSocket } from 'ws';
+import { computeWeaponSetBonuses, WEAPONS, WEAPON_BY_ID } from './src/data/weapons.ts';
+import { computeArmorBonuses, pickRandomHighRankArmorLoadout } from './src/data/armors.ts';
+import { GADGET_BY_ID } from './src/data/gadgets.ts';
+import {
+  ARENA_RADIUS,
+  ARENA_SPAWN_SPECS,
+  getArenaFloorHeight,
+  hitsArenaWall,
+  segmentHitsArenaObstacle,
+} from './src/data/arenaLayout.ts';
+import type { ArmorLoadoutMap, EnemyArchetype, WeaponDef } from './src/types/game.ts';
+import type {
+  MpClientMsg,
+  MpLobbyPlayer,
+  MpNetActorState,
+  MpRoomPhase,
+  MpRoomSettings,
+  MpRoomSnapshot,
+  MpServerMsg,
+} from './src/types/multiplayer.ts';
+
+function parseCliPort(): number | null {
+  const args = process.argv.slice(2);
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === '--port' && i + 1 < args.length) {
+      const n = Number(args[i + 1]);
+      if (Number.isInteger(n) && n > 0) return n;
+    } else if (arg.startsWith('--port=')) {
+      const n = Number(arg.slice('--port='.length));
+      if (Number.isInteger(n) && n > 0) return n;
+    }
+  }
+  return null;
+}
+
+function resolveDistDir(): string | null {
+  const candidates: string[] = [path.resolve(process.cwd(), 'dist')];
+  try {
+    if (typeof __dirname === 'string' && __dirname.length > 0) {
+      candidates.push(path.resolve(__dirname, 'dist'), __dirname);
+    }
+  } catch {
+    // ignore in ESM runtime
+  }
+  try {
+    if (typeof import.meta !== 'undefined' && typeof import.meta.url === 'string' && import.meta.url.length > 0) {
+      const esmDir = path.dirname(fileURLToPath(import.meta.url));
+      candidates.push(path.resolve(esmDir, 'dist'), esmDir);
+    }
+  } catch {
+    // ignore in CJS runtime
+  }
+  for (const dir of candidates) {
+    if (fs.existsSync(path.join(dir, 'index.html'))) {
+      return dir;
+    }
+  }
+  return null;
+}
+
+const PORT = parseCliPort() ?? Number(process.env.PORT || process.env.DEFAULT_APP_PORT || 3000);
+const isDev = process.env.NODE_ENV === 'development';
+
+const BOT_CALLSIGNS = [
+  'VIPER',
+  'TITAN',
+  'SPECTRE',
+  'FALCON',
+  'NOVA',
+  'REAPER',
+  'ORION',
+  'GHOST',
+  'BLAZE',
+  'APEX',
+];
+
+interface ServerPlayer {
+  id: string;
+  reconnectToken: string;
+  disconnectedAt: number | null;
+  ws: WebSocket;
+  name: string;
+  lobbyTeam: 1 | 2;
+  combatTeam: number;
+  isHost: boolean;
+  ready: boolean;
+  weaponId: string;
+  loadoutIds: string[];
+  armorLoadout: ArmorLoadoutMap;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  pitch: number;
+  hp: number;
+  maxHp: number;
+  shield: number;
+  maxShield: number;
+  shieldRegenDelay: number;
+  isDead: boolean;
+  respawnTimer: number;
+  invulnTimer: number;
+  stealth: boolean;
+  stealthTimer: number;
+  pseudoStealth: boolean;
+  guardTimer: number;
+  guardCooldown: number;
+  lastStateAt: number;
+  orbitShield: boolean;
+  crowBuffTimer: number;
+  burnTimer: number;
+  burnTick: number;
+  burnDps: number;
+  burnOwnerId: string;
+  slowTimer: number;
+  noJumpTimer: number;
+  bleedTimer: number;
+  bleedTick: number;
+  bleedDps: number;
+  bleedOwnerId: string;
+  sensDownTimer: number;
+  atkWeakTimer: number;
+  atkWeakMult: number;
+  electrifiedTimer: number;
+  electrifiedWeaponId: string | null;
+  kills: number;
+  deaths: number;
+  score: number;
+}
+
+interface ServerBot {
+  id: string;
+  name: string;
+  archetype: EnemyArchetype;
+  team: number;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  yaw: number;
+  hp: number;
+  maxHp: number;
+  speed: number;
+  weapon: WeaponDef;
+  armorLoadout: ArmorLoadoutMap;
+  damageMult: number;
+  reloadSpeedMult: number;
+  moveSpeedMult: number;
+  jumpMult: number;
+  fireCooldown: number;
+  windupTimer: number;
+  isWindingUp: boolean;
+  burstLeft: number;
+  weaponSwitchTimer: number;
+  strafeSign: number;
+  strafeTimer: number;
+  slowTimer: number;
+  stunTimer: number;
+  blindTimer: number;
+  noJumpTimer: number;
+  sensDownTimer: number;
+  atkWeakTimer: number;
+  atkWeakMult: number;
+  electrifiedTimer: number;
+  electrifiedWeaponId: string | null;
+  burnTimer: number;
+  burnTick: number;
+  burnDps: number;
+  burnOwnerId: string;
+  bleedTimer: number;
+  bleedTick: number;
+  bleedDps: number;
+  bleedOwnerId: string;
+  isDead: boolean;
+  respawnTimer: number;
+  invulnTimer: number;
+  kills: number;
+  deaths: number;
+  score: number;
+}
+
+interface ServerRoom {
+  code: string;
+  hostId: string;
+  phase: MpRoomPhase;
+  settings: MpRoomSettings;
+  players: Map<string, ServerPlayer>;
+  bots: ServerBot[];
+  matchTimeRemaining: number;
+  team1Score: number;
+  team2Score: number;
+  nextKillFeedId: number;
+  nextChatId: number;
+  nextFfaTeamSeq: number;
+  emptyAt: number | null;
+}
+
+const rooms = new Map<string, ServerRoom>();
+const clientRoomMap = new WeakMap<WebSocket, { roomCode: string; playerId: string }>();
+const socketAliveMap = new WeakMap<WebSocket, boolean>();
+let globalPlayerSeq = 1;
+
+function generateReconnectToken(): string {
+  return `${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
+}
+
+function generateRoomCode(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  for (let attempt = 0; attempt < 24; attempt++) {
+    let code = '';
+    for (let i = 0; i < 5; i++) {
+      code += chars[Math.floor(Math.random() * chars.length)];
+    }
+    if (!rooms.has(code)) return code;
+  }
+  return `R${Date.now().toString(36).slice(-4).toUpperCase()}`;
+}
+
+function sanitizeName(raw: unknown, fallback: string): string {
+  if (typeof raw !== 'string') return fallback;
+  const trimmed = raw.trim().slice(0, 16);
+  return trimmed.length > 0 ? trimmed : fallback;
+}
+
+function sanitizeWeaponId(raw: unknown): string {
+  if (typeof raw === 'string' && WEAPON_BY_ID[raw]) return raw;
+  return 'pulse_smg';
+}
+
+function sanitizeArmorLoadout(raw: unknown): ArmorLoadoutMap {
+  if (!raw || typeof raw !== 'object') return {};
+  const input = raw as Record<string, unknown>;
+  const out: ArmorLoadoutMap = {};
+  if (typeof input.head === 'string') out.head = input.head;
+  if (typeof input.chest === 'string') out.chest = input.chest;
+  if (typeof input.arms === 'string') out.arms = input.arms;
+  if (typeof input.legs === 'string') out.legs = input.legs;
+  return out;
+}
+
+function sanitizeSettings(raw: Partial<MpRoomSettings> | undefined, base?: MpRoomSettings): MpRoomSettings {
+  const prev = base ?? {
+    mode: 'team_5v5',
+    botCount: 6,
+    durationSec: 180,
+    botHpMatch: false,
+  };
+  const mode = raw?.mode === 'free_for_all' || raw?.mode === 'team_5v5' ? raw.mode : prev.mode;
+  const botCount =
+    typeof raw?.botCount === 'number' && Number.isFinite(raw.botCount)
+      ? Math.max(0, Math.min(9, Math.round(raw.botCount)))
+      : prev.botCount;
+  const durationSec =
+    raw?.durationSec === 120 || raw?.durationSec === 180 || raw?.durationSec === 300
+      ? raw.durationSec
+      : prev.durationSec;
+  const botHpMatch = typeof raw?.botHpMatch === 'boolean' ? raw.botHpMatch : prev.botHpMatch;
+  return { mode, botCount, durationSec, botHpMatch };
+}
+
+function sendMsg(ws: WebSocket, msg: MpServerMsg) {
+  if (ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify(msg));
+  }
+}
+
+function broadcastRoom(room: ServerRoom, msg: MpServerMsg, excludePlayerId?: string) {
+  const payload = JSON.stringify(msg);
+  for (const p of room.players.values()) {
+    if (excludePlayerId && p.id === excludePlayerId) continue;
+    if (p.ws.readyState === WebSocket.OPEN) {
+      p.ws.send(payload);
+    }
+  }
+}
+
+function toLobbySnapshot(room: ServerRoom): MpRoomSnapshot {
+  const players: MpLobbyPlayer[] = Array.from(room.players.values()).map((p) => ({
+    id: p.id,
+    name: p.name,
+    team: p.lobbyTeam,
+    isHost: p.isHost,
+    ready: p.ready,
+    weaponId: p.weaponId,
+    armorLoadout: p.armorLoadout,
+    kills: p.kills,
+    deaths: p.deaths,
+    score: p.score,
+    isDisconnected: p.disconnectedAt !== null,
+  }));
+  return {
+    roomCode: room.code,
+    phase: room.phase,
+    hostId: room.hostId,
+    settings: room.settings,
+    players,
+    matchTimeRemaining: room.matchTimeRemaining,
+    team1Score: room.team1Score,
+    team2Score: room.team2Score,
+  };
+}
+
+function toActorList(room: ServerRoom): MpNetActorState[] {
+  const list: MpNetActorState[] = [];
+  for (const p of room.players.values()) {
+    const px = Number.isFinite(p.x) ? p.x : 0;
+    const py = Number.isFinite(p.y) ? p.y : 0;
+    const pz = Number.isFinite(p.z) ? p.z : 26;
+    const pyaw = Number.isFinite(p.yaw) ? p.yaw : 0;
+    const ppitch = Number.isFinite(p.pitch) ? p.pitch : 0;
+    list.push({
+      id: p.id,
+      isBot: false,
+      name: p.name,
+      team: p.combatTeam,
+      x: px,
+      y: py,
+      z: pz,
+      yaw: pyaw,
+      pitch: ppitch,
+      hp: Math.ceil(p.hp),
+      maxHp: p.maxHp,
+      shield: Math.ceil(p.shield),
+      maxShield: p.maxShield,
+      isDead: p.isDead,
+      invuln: p.invulnTimer > 0,
+      stealth: !p.isDead && p.stealth && p.stealthTimer > 0,
+      pseudoStealth: !p.isDead && p.pseudoStealth,
+      orbitShield: !p.isDead && p.orbitShield,
+      guarding: !p.isDead && p.guardTimer > 0,
+      electrified: !p.isDead && p.electrifiedTimer > 0 && p.electrifiedWeaponId === p.weaponId,
+      crowBuffTimer: p.isDead ? 0 : p.crowBuffTimer,
+      weaponId: p.weaponId,
+      archetype: 'trooper',
+      armorLoadout: p.armorLoadout,
+      kills: p.kills,
+      deaths: p.deaths,
+      score: p.score,
+      isDisconnected: p.disconnectedAt !== null,
+    });
+  }
+  for (const b of room.bots) {
+    list.push({
+      id: b.id,
+      isBot: true,
+      name: b.name,
+      team: b.team,
+      x: b.x,
+      y: b.y,
+      z: b.z,
+      yaw: b.yaw,
+      pitch: 0,
+      hp: Math.ceil(b.hp),
+      maxHp: b.maxHp,
+      shield: 0,
+      maxShield: 0,
+      isDead: b.isDead,
+      invuln: b.invulnTimer > 0,
+      stealth: false,
+      orbitShield: false,
+      electrified: !b.isDead && b.electrifiedTimer > 0 && b.electrifiedWeaponId === b.weapon.id,
+      weaponId: b.weapon.id,
+      archetype: b.archetype,
+      armorLoadout: b.armorLoadout,
+      kills: b.kills,
+      deaths: b.deaths,
+      score: b.score,
+    });
+  }
+  return list;
+}
+
+function isHostile(room: ServerRoom, teamA: number, idA: string, teamB: number, idB: string): boolean {
+  if (idA === idB) return false;
+  if (room.settings.mode === 'free_for_all') return true;
+  return teamA !== teamB;
+}
+
+function pickSafeSpawn(room: ServerRoom, forId: string, forTeam: number): { x: number; y: number; z: number; yaw: number } {
+  let best = ARENA_SPAWN_SPECS[Math.floor(Math.random() * ARENA_SPAWN_SPECS.length)];
+  let bestMinDist = -1;
+
+  for (const sp of ARENA_SPAWN_SPECS) {
+    let minHostile = 999;
+    for (const p of room.players.values()) {
+      if (p.isDead || !isHostile(room, forTeam, forId, p.combatTeam, p.id)) continue;
+      const d = Math.hypot(sp.x - p.x, sp.z - p.z);
+      if (d < minHostile) minHostile = d;
+    }
+    for (const b of room.bots) {
+      if (b.isDead || !isHostile(room, forTeam, forId, b.team, b.id)) continue;
+      const d = Math.hypot(sp.x - b.x, sp.z - b.z);
+      if (d < minHostile) minHostile = d;
+    }
+    const jitter = minHostile + Math.random() * 6;
+    if (jitter > bestMinDist) {
+      bestMinDist = jitter;
+      best = sp;
+    }
+  }
+
+  const x = best.x + (Math.random() - 0.5) * 3.2;
+  const z = best.z + (Math.random() - 0.5) * 3.2;
+  const yaw = Math.atan2(-x, -z);
+  return { x, y: best.y, z, yaw };
+}
+
+function pickRandomWeapon(): WeaponDef {
+  return WEAPONS[Math.floor(Math.random() * WEAPONS.length)];
+}
+
+function startMatch(room: ServerRoom) {
+  room.phase = 'playing';
+  room.matchTimeRemaining = room.settings.durationSec;
+  room.team1Score = 0;
+  room.team2Score = 0;
+  room.bots = [];
+
+  room.nextFfaTeamSeq = 10;
+  let team1Humans = 0;
+  let team2Humans = 0;
+  for (const p of room.players.values()) {
+    const bonuses = computeArmorBonuses(p.armorLoadout);
+    p.combatTeam = room.settings.mode === 'free_for_all' ? room.nextFfaTeamSeq++ : p.lobbyTeam;
+    if (p.combatTeam === 1) team1Humans++;
+    else if (p.combatTeam === 2) team2Humans++;
+    p.maxHp = 100 + bonuses.bonusHp;
+    p.maxShield = 50 + bonuses.bonusShield;
+    p.hp = p.maxHp;
+    p.shield = p.maxShield;
+    p.shieldRegenDelay = 0;
+    p.isDead = false;
+    p.respawnTimer = 0;
+    p.invulnTimer = 1.6;
+    p.stealth = false;
+    p.stealthTimer = 0;
+    p.pseudoStealth = false;
+    p.guardTimer = 0;
+    p.guardCooldown = 0;
+    p.lastStateAt = Date.now();
+    p.orbitShield = false;
+    p.crowBuffTimer = 0;
+    p.burnTimer = 0;
+    p.burnTick = 0;
+    p.slowTimer = 0;
+    p.noJumpTimer = 0;
+    p.bleedTimer = 0;
+    p.bleedTick = 0;
+    p.sensDownTimer = 0;
+    p.atkWeakTimer = 0;
+    p.atkWeakMult = 1;
+    p.electrifiedTimer = 0;
+    p.electrifiedWeaponId = null;
+    p.kills = 0;
+    p.deaths = 0;
+    p.score = 0;
+  }
+
+  // Spawn players at safe points
+  const spawns = new Map<string, { x: number; y: number; z: number; yaw: number }>();
+  for (const p of room.players.values()) {
+    const sp = pickSafeSpawn(room, p.id, p.combatTeam);
+    p.x = sp.x;
+    p.y = sp.y;
+    p.z = sp.z;
+    p.yaw = sp.yaw;
+    p.pitch = 0;
+    spawns.set(p.id, sp);
+  }
+
+  // Create balanced bots
+  let team1Total = team1Humans;
+  let team2Total = team2Humans;
+  for (let i = 0; i < room.settings.botCount; i++) {
+    let team: number;
+    if (room.settings.mode === 'team_5v5') {
+      if (team1Total <= team2Total) {
+        team = 1;
+        team1Total++;
+      } else {
+        team = 2;
+        team2Total++;
+      }
+    } else {
+      team = 100 + i;
+    }
+
+    const archetype: EnemyArchetype = i % 4 === 1 ? 'scout' : i % 4 === 3 ? 'sniper' : 'trooper';
+    const armorLoadout = pickRandomHighRankArmorLoadout();
+    const armorBonuses = computeArmorBonuses(armorLoadout);
+    const baseHp = room.settings.botHpMatch ? 150 : 125;
+    const maxHp = baseHp + armorBonuses.bonusHp + armorBonuses.bonusShield;
+    const speed = archetype === 'scout' ? 9.2 : archetype === 'sniper' ? 4.8 : 6.2;
+    const botId = `b_${i + 1}`;
+    const sp = pickSafeSpawn(room, botId, team);
+
+    room.bots.push({
+      id: botId,
+      name: `BOT ${BOT_CALLSIGNS[i % BOT_CALLSIGNS.length]}`,
+      archetype,
+      team,
+      x: sp.x,
+      y: sp.y,
+      z: sp.z,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      yaw: sp.yaw,
+      hp: maxHp,
+      maxHp,
+      speed,
+      weapon: pickRandomWeapon(),
+      armorLoadout,
+      damageMult: armorBonuses.damageMult,
+      reloadSpeedMult: armorBonuses.reloadSpeedMult,
+      moveSpeedMult: armorBonuses.moveSpeedMult,
+      jumpMult: armorBonuses.jumpMult,
+      fireCooldown: 0.7 + Math.random() * 0.9,
+      windupTimer: 0,
+      isWindingUp: false,
+      burstLeft: 0,
+      weaponSwitchTimer: 6 + Math.random() * 7,
+      strafeSign: Math.random() > 0.5 ? 1 : -1,
+      strafeTimer: 1.5 + Math.random() * 2,
+      slowTimer: 0,
+      stunTimer: 0,
+      blindTimer: 0,
+      noJumpTimer: 0,
+      sensDownTimer: 0,
+      atkWeakTimer: 0,
+      atkWeakMult: 1,
+      electrifiedTimer: 0,
+      electrifiedWeaponId: null,
+      burnTimer: 0,
+      burnTick: 0,
+      burnDps: 18,
+      burnOwnerId: '',
+      bleedTimer: 0,
+      bleedTick: 0,
+      bleedDps: 26,
+      bleedOwnerId: '',
+      isDead: false,
+      respawnTimer: 0,
+      invulnTimer: 1.4,
+      kills: 0,
+      deaths: 0,
+      score: 0,
+    });
+  }
+
+  const snap = toLobbySnapshot(room);
+  const actors = toActorList(room);
+  for (const p of room.players.values()) {
+    const sp = spawns.get(p.id) ?? { x: 0, y: 0, z: 26, yaw: 0 };
+    sendMsg(p.ws, {
+      type: 'match:started',
+      playerId: p.id,
+      room: snap,
+      localTeam: p.combatTeam,
+      spawn: sp,
+      actors,
+    });
+  }
+}
+
+function endMatch(room: ServerRoom) {
+  if (room.phase !== 'playing') return;
+  room.phase = 'ended';
+  for (const p of room.players.values()) {
+    p.ready = p.isHost;
+  }
+  broadcastRoom(room, {
+    type: 'match:ended',
+    room: toLobbySnapshot(room),
+    team1Score: room.team1Score,
+    team2Score: room.team2Score,
+    actors: toActorList(room),
+  });
+}
+
+function getActorInfo(room: ServerRoom, id: string): { name: string; team: number } {
+  const p = room.players.get(id);
+  if (p) return { name: p.name, team: p.combatTeam };
+  const b = room.bots.find((bot) => bot.id === id);
+  if (b) return { name: b.name, team: b.team };
+  return { name: 'SYSTEM', team: 0 };
+}
+
+function getActorCoords(room: ServerRoom, id: string): { x: number; z: number } | null {
+  const p = room.players.get(id);
+  if (p) return { x: p.x, z: p.z };
+  const b = room.bots.find((bot) => bot.id === id);
+  if (b) return { x: b.x, z: b.z };
+  return null;
+}
+
+function awardKill(room: ServerRoom, attackerId: string, isHeadshot: boolean, scoreMult = 1) {
+  const pts = Math.round((100 + (isHeadshot ? 25 : 0)) * scoreMult);
+  const p = room.players.get(attackerId);
+  if (p) {
+    p.kills += 1;
+    p.score += pts;
+    if (computeWeaponSetBonuses(p.loadoutIds).crowMomentum) {
+      p.crowBuffTimer = 10.0;
+    }
+    if (room.settings.mode === 'team_5v5') {
+      if (p.combatTeam === 1) room.team1Score += pts;
+      else if (p.combatTeam === 2) room.team2Score += pts;
+    }
+    return;
+  }
+  const b = room.bots.find((bot) => bot.id === attackerId);
+  if (b) {
+    b.kills += 1;
+    b.score += pts;
+    if (room.settings.mode === 'team_5v5') {
+      if (b.team === 1) room.team1Score += pts;
+      else if (b.team === 2) room.team2Score += pts;
+    }
+  }
+}
+
+function applyDamageToPlayer(
+  room: ServerRoom,
+  victim: ServerPlayer,
+  amount: number,
+  attackerId: string,
+  weaponName: string,
+  isHeadshot: boolean,
+  isBurn: boolean,
+  pushX?: number,
+  pushZ?: number,
+  burnDps?: number,
+  blindSec?: number,
+  sensDownSec?: number,
+  atkWeakSec?: number,
+  halveAmmo?: boolean,
+  killScoreMult = 1,
+  atkWeakFactor = 0.5,
+  onBlocked?: () => void,
+  electrifySec?: number,
+  slowSec?: number,
+  bleedDps?: number,
+  noJumpSec?: number,
+): boolean {
+  if (victim.isDead || victim.invulnTimer > 0) return false;
+  const attacker = getActorInfo(room, attackerId);
+  if (attackerId && !isHostile(room, attacker.team, attackerId, victim.combatTeam, victim.id)) {
+    return false;
+  }
+
+  // Active Frontal Guard: nullify frontal non-burn attacks & extend duration by +0.5s
+  if (victim.guardTimer > 0 && !isBurn && attackerId) {
+    const atkCoords = getActorCoords(room, attackerId);
+    if (atkCoords) {
+      const dx = atkCoords.x - victim.x;
+      const dz = atkCoords.z - victim.z;
+      const horizLen = Math.hypot(dx, dz);
+      const fwdX = -Math.sin(victim.yaw);
+      const fwdZ = -Math.cos(victim.yaw);
+      const dot = horizLen < 0.35 ? 1.0 : (dx / horizLen) * fwdX + (dz / horizLen) * fwdZ;
+      if (dot >= 0.2) {
+        victim.guardTimer = Math.min(12.0, victim.guardTimer + 0.5);
+        sendMsg(victim.ws, {
+          type: 'match:guard_blocked',
+          guardRemaining: victim.guardTimer,
+          attackerId,
+          attackerName: attacker.name,
+          attackerX: atkCoords.x,
+          attackerZ: atkCoords.z,
+        });
+        onBlocked?.();
+        return false;
+      }
+    }
+  }
+
+  const setBonuses = computeWeaponSetBonuses(victim.loadoutIds);
+  const resistScale = setBonuses.sakuraResist ? 0.3 : 1.0;
+
+  let finalDmg = Math.max(1, Math.round(amount));
+  if (victim.orbitShield && !isBurn) {
+    finalDmg = Math.max(1, Math.round(finalDmg * 0.45));
+  }
+  if (victim.crowBuffTimer > 0) {
+    finalDmg = Math.max(1, Math.round(finalDmg * 0.7));
+  }
+
+  victim.shieldRegenDelay = 3.6;
+  let rem = finalDmg;
+  if (victim.shield > 0) {
+    const absorb = Math.min(victim.shield, rem);
+    victim.shield -= absorb;
+    rem -= absorb;
+  }
+  victim.hp = Math.max(0, victim.hp - rem);
+
+  if (burnDps && burnDps > 0 && !isBurn) {
+    victim.burnTimer = Math.max(victim.burnTimer, 2.6 * resistScale);
+    victim.burnDps = Math.max(1, Math.min(35, burnDps) * resistScale);
+    victim.burnOwnerId = attackerId;
+  }
+  const adjSlowSec = slowSec && slowSec > 0 ? slowSec * resistScale : undefined;
+  if (adjSlowSec && adjSlowSec > 0) {
+    victim.slowTimer = Math.max(victim.slowTimer, adjSlowSec);
+  }
+  const adjBleedSec = bleedDps && bleedDps > 0 && !isBurn ? 4.0 * resistScale : undefined;
+  const adjBleedDps =
+    bleedDps && bleedDps > 0 && !isBurn ? Math.max(1, Math.min(36, bleedDps) * resistScale) : undefined;
+  if (adjBleedSec && adjBleedDps) {
+    victim.bleedTimer = Math.max(victim.bleedTimer, adjBleedSec);
+    victim.bleedDps = adjBleedDps;
+    victim.bleedOwnerId = attackerId;
+  }
+  const adjNoJumpSec = noJumpSec && noJumpSec > 0 ? noJumpSec * resistScale : undefined;
+  if (adjNoJumpSec && adjNoJumpSec > 0) {
+    victim.noJumpTimer = Math.max(victim.noJumpTimer, adjNoJumpSec);
+  }
+  const adjBlindSec = blindSec && blindSec > 0 ? blindSec * resistScale : undefined;
+  const adjSensDownSec = sensDownSec && sensDownSec > 0 ? sensDownSec * resistScale : undefined;
+  if (adjSensDownSec && adjSensDownSec > 0) {
+    victim.sensDownTimer = Math.max(victim.sensDownTimer, adjSensDownSec);
+  }
+  const adjAtkWeakSec = atkWeakSec && atkWeakSec > 0 ? atkWeakSec * resistScale : undefined;
+  if (adjAtkWeakSec && adjAtkWeakSec > 0) {
+    const effectiveWeakFactor = 1 - (1 - atkWeakFactor) * resistScale;
+    victim.atkWeakTimer = Math.max(victim.atkWeakTimer, adjAtkWeakSec);
+    victim.atkWeakMult = Math.min(victim.atkWeakMult, effectiveWeakFactor);
+  }
+  const adjElectrifySec = electrifySec && electrifySec > 0 ? electrifySec * resistScale : undefined;
+  const appliedElectrifyWeaponId =
+    adjElectrifySec && adjElectrifySec > 0 ? victim.weaponId : undefined;
+  if (adjElectrifySec && adjElectrifySec > 0 && appliedElectrifyWeaponId) {
+    victim.electrifiedWeaponId = appliedElectrifyWeaponId;
+    victim.electrifiedTimer = Math.max(victim.electrifiedTimer, adjElectrifySec);
+  }
+  const adjPushX = pushX !== undefined ? pushX * resistScale : undefined;
+  const adjPushZ = pushZ !== undefined ? pushZ * resistScale : undefined;
+
+  sendMsg(victim.ws, {
+    type: 'match:you_damaged',
+    amount: finalDmg,
+    hp: Math.ceil(victim.hp),
+    shield: Math.ceil(victim.shield),
+    attackerId,
+    attackerName: attacker.name,
+    isHeadshot,
+    isBurn,
+    pushX: adjPushX,
+    pushZ: adjPushZ,
+    blindSec: adjBlindSec,
+    sensDownSec: adjSensDownSec,
+    atkWeakSec: adjAtkWeakSec,
+    atkWeakFactor: adjAtkWeakSec && adjAtkWeakSec > 0 ? victim.atkWeakMult : undefined,
+    halveAmmo,
+    electrifySec: adjElectrifySec,
+    electrifyWeaponId: appliedElectrifyWeaponId,
+    slowSec: adjSlowSec,
+    bleedSec: adjBleedSec,
+    bleedDps: adjBleedDps,
+    noJumpSec: adjNoJumpSec,
+  });
+
+  if (victim.hp <= 0) {
+    victim.isDead = true;
+    victim.deaths += 1;
+    victim.respawnTimer = 2.5;
+    victim.burnTimer = 0;
+    victim.slowTimer = 0;
+    victim.noJumpTimer = 0;
+    victim.bleedTimer = 0;
+    victim.sensDownTimer = 0;
+    victim.atkWeakTimer = 0;
+    victim.atkWeakMult = 1;
+    victim.electrifiedTimer = 0;
+    victim.electrifiedWeaponId = null;
+    victim.stealth = false;
+    victim.stealthTimer = 0;
+    victim.pseudoStealth = false;
+    victim.guardTimer = 0;
+    victim.guardCooldown = 0;
+    victim.orbitShield = false;
+    victim.crowBuffTimer = 0;
+    if (attackerId && attackerId !== victim.id) {
+      awardKill(room, attackerId, isHeadshot, killScoreMult);
+    }
+    sendMsg(victim.ws, {
+      type: 'match:you_killed',
+      respawnTimer: 2.5,
+      killerName: attacker.name,
+    });
+    broadcastRoom(room, {
+      type: 'match:killfeed',
+      entry: {
+        id: room.nextKillFeedId++,
+        killerName: attacker.name,
+        killerTeam: attacker.team,
+        victimName: victim.name,
+        victimTeam: victim.combatTeam,
+        weaponName,
+        isHeadshot,
+        timestamp: Date.now(),
+      },
+    });
+    return true;
+  }
+  return false;
+}
+
+function applyDamageToBot(
+  room: ServerRoom,
+  victim: ServerBot,
+  amount: number,
+  attackerId: string,
+  weaponName: string,
+  isHeadshot: boolean,
+  special?: string,
+  pushX?: number,
+  pushZ?: number,
+  burnDps?: number,
+  killScoreMult = 1,
+  sensDownSec?: number,
+): boolean {
+  if (victim.isDead || victim.invulnTimer > 0) return false;
+  const attacker = getActorInfo(room, attackerId);
+  if (attackerId && !isHostile(room, attacker.team, attackerId, victim.team, victim.id)) {
+    return false;
+  }
+
+  const finalDmg = Math.max(1, Math.round(amount));
+  victim.hp -= finalDmg;
+
+  if (pushX && pushZ && (special === 'knockback' || special === 'lunge')) {
+    victim.vx += pushX * 7.5;
+    victim.vz += pushZ * 7.5;
+  }
+  if (special === 'cryo') victim.slowTimer = 3.2;
+  if (special === 'stun') victim.stunTimer = 1.5;
+  if (special === 'wind_blind') victim.blindTimer = 3.2;
+  if (special === 'sens_down') victim.sensDownTimer = 4.5;
+  else if (sensDownSec && sensDownSec > 0) victim.sensDownTimer = Math.max(victim.sensDownTimer, sensDownSec);
+  if (special === 'atk_halve') {
+    victim.atkWeakTimer = Math.max(victim.atkWeakTimer, 5.0);
+    victim.atkWeakMult = Math.min(victim.atkWeakMult, 0.5);
+  }
+  if (special === 'atk_weaken_33') {
+    victim.atkWeakTimer = Math.max(victim.atkWeakTimer, 5.0);
+    victim.atkWeakMult = Math.min(victim.atkWeakMult, 0.67);
+  }
+  if (special === 'naginata_curse') {
+    victim.burstLeft = 0;
+    victim.fireCooldown = Math.max(victim.fireCooldown, 0.95);
+  }
+  if (special === 'crimson_lightning') {
+    victim.electrifiedWeaponId = victim.weapon.id;
+    victim.electrifiedTimer = Math.max(victim.electrifiedTimer, 4.0);
+    victim.isWindingUp = false;
+    victim.burstLeft = 0;
+  }
+  if (special === 'burn' || (burnDps && burnDps > 0)) {
+    victim.burnTimer = 3.0;
+    victim.burnDps = Math.min(38, burnDps ?? 18);
+    victim.burnOwnerId = attackerId;
+  }
+  if (special === 'slow_bleed') {
+    victim.slowTimer = Math.max(victim.slowTimer, 3.8);
+    victim.bleedTimer = 4.0;
+    victim.bleedDps = 26;
+    victim.bleedOwnerId = attackerId;
+  }
+  if (special === 'blind_nojump') {
+    victim.blindTimer = Math.max(victim.blindTimer, 3.0);
+    victim.noJumpTimer = Math.max(victim.noJumpTimer, 4.5);
+  }
+
+  if (victim.hp <= 0) {
+    victim.hp = 0;
+    victim.isDead = true;
+    victim.deaths += 1;
+    victim.respawnTimer = 2.6;
+    victim.isWindingUp = false;
+    victim.burnTimer = 0;
+    victim.bleedTimer = 0;
+    victim.slowTimer = 0;
+    victim.stunTimer = 0;
+    victim.blindTimer = 0;
+    victim.noJumpTimer = 0;
+    victim.sensDownTimer = 0;
+    victim.atkWeakTimer = 0;
+    victim.atkWeakMult = 1;
+    victim.electrifiedTimer = 0;
+    victim.electrifiedWeaponId = null;
+    if (attackerId && attackerId !== victim.id) {
+      awardKill(room, attackerId, isHeadshot, killScoreMult);
+    }
+    broadcastRoom(room, {
+      type: 'match:killfeed',
+      entry: {
+        id: room.nextKillFeedId++,
+        killerName: attacker.name,
+        killerTeam: attacker.team,
+        victimName: victim.name,
+        victimTeam: victim.team,
+        weaponName,
+        isHeadshot,
+        timestamp: Date.now(),
+      },
+    });
+    return true;
+  }
+  return false;
+}
+
+function tickRoom(room: ServerRoom, dt: number) {
+  if (room.phase !== 'playing') return;
+
+  room.matchTimeRemaining = Math.max(0, room.matchTimeRemaining - dt);
+  if (room.matchTimeRemaining <= 0) {
+    endMatch(room);
+    return;
+  }
+
+  // Update human players' server-side timers (respawn, shield regen, burn)
+  for (const p of room.players.values()) {
+    if (p.isDead) {
+      p.stealth = false;
+      p.stealthTimer = 0;
+      p.pseudoStealth = false;
+      p.guardTimer = 0;
+      p.guardCooldown = 0;
+      p.respawnTimer -= dt;
+      if (p.respawnTimer <= 0) {
+        const sp = pickSafeSpawn(room, p.id, p.combatTeam);
+        p.isDead = false;
+        p.respawnTimer = 0;
+        p.invulnTimer = 1.6;
+        p.hp = p.maxHp;
+        p.shield = p.maxShield;
+        p.stealth = false;
+        p.stealthTimer = 0;
+        p.pseudoStealth = false;
+        p.guardTimer = 0;
+        p.guardCooldown = 0;
+        p.orbitShield = false;
+        p.x = sp.x;
+        p.y = sp.y;
+        p.z = sp.z;
+        p.yaw = sp.yaw;
+        sendMsg(p.ws, {
+          type: 'match:you_respawn',
+          x: sp.x,
+          y: sp.y,
+          z: sp.z,
+          yaw: sp.yaw,
+          hp: p.hp,
+          maxHp: p.maxHp,
+          shield: p.shield,
+          maxShield: p.maxShield,
+        });
+      }
+      continue;
+    }
+
+    if (p.stealthTimer > 0) {
+      p.stealthTimer = Math.max(0, p.stealthTimer - dt);
+      if (p.stealthTimer <= 0) {
+        p.stealth = false;
+      }
+    } else if (p.stealth) {
+      p.stealth = false;
+    }
+
+    if (p.guardTimer > 0) {
+      p.guardTimer = Math.max(0, p.guardTimer - dt);
+      if (p.guardTimer <= 0) {
+        p.guardCooldown = 4.0;
+      }
+    } else if (p.guardCooldown > 0) {
+      p.guardCooldown = Math.max(0, p.guardCooldown - dt);
+    }
+
+    if (p.invulnTimer > 0) p.invulnTimer = Math.max(0, p.invulnTimer - dt);
+    if (p.slowTimer > 0) p.slowTimer = Math.max(0, p.slowTimer - dt);
+    if (p.noJumpTimer > 0) p.noJumpTimer = Math.max(0, p.noJumpTimer - dt);
+    if (p.sensDownTimer > 0) p.sensDownTimer = Math.max(0, p.sensDownTimer - dt);
+    if (p.atkWeakTimer > 0) {
+      p.atkWeakTimer = Math.max(0, p.atkWeakTimer - dt);
+      if (p.atkWeakTimer <= 0) p.atkWeakMult = 1;
+    }
+    if (p.electrifiedTimer > 0) {
+      p.electrifiedTimer = Math.max(0, p.electrifiedTimer - dt);
+      if (p.electrifiedTimer <= 0) p.electrifiedWeaponId = null;
+    }
+    if (p.crowBuffTimer > 0) {
+      p.crowBuffTimer = Math.max(0, p.crowBuffTimer - dt);
+    }
+    if (p.shieldRegenDelay > 0) {
+      p.shieldRegenDelay -= dt;
+    } else if (p.shield < p.maxShield) {
+      p.shield = Math.min(p.maxShield, p.shield + dt * 14);
+    }
+
+    if (p.burnTimer > 0) {
+      p.burnTimer -= dt;
+      p.burnTick += dt;
+      if (p.burnTick >= 0.4) {
+        p.burnTick -= 0.4;
+        applyDamageToPlayer(
+          room,
+          p,
+          Math.max(1, Math.round(p.burnDps * 0.4)),
+          p.burnOwnerId,
+          '燃焼',
+          false,
+          true,
+        );
+      }
+    }
+    if (!p.isDead && p.bleedTimer > 0) {
+      p.bleedTimer -= dt;
+      p.bleedTick += dt;
+      if (p.bleedTick >= 0.4) {
+        p.bleedTick -= 0.4;
+        applyDamageToPlayer(
+          room,
+          p,
+          Math.max(1, Math.round(p.bleedDps * 0.4)),
+          p.bleedOwnerId,
+          '出血',
+          false,
+          true,
+        );
+      }
+    }
+  }
+
+  // Update server Bots
+  for (const b of room.bots) {
+    if (b.isDead) {
+      b.respawnTimer -= dt;
+      if (b.respawnTimer <= 0) {
+        const sp = pickSafeSpawn(room, b.id, b.team);
+        b.isDead = false;
+        b.hp = b.maxHp;
+        b.invulnTimer = 1.2;
+        b.x = sp.x;
+        b.y = sp.y;
+        b.z = sp.z;
+        b.vx = 0;
+        b.vy = 0;
+        b.vz = 0;
+        b.yaw = sp.yaw;
+        b.weapon = pickRandomWeapon();
+        b.weaponSwitchTimer = 6 + Math.random() * 7;
+        b.fireCooldown = 0.6 + Math.random() * 0.6;
+      }
+      continue;
+    }
+
+    if (b.invulnTimer > 0) b.invulnTimer = Math.max(0, b.invulnTimer - dt);
+    if (b.slowTimer > 0) b.slowTimer = Math.max(0, b.slowTimer - dt);
+    if (b.noJumpTimer > 0) b.noJumpTimer = Math.max(0, b.noJumpTimer - dt);
+    if (b.sensDownTimer > 0) b.sensDownTimer = Math.max(0, b.sensDownTimer - dt);
+    if (b.atkWeakTimer > 0) {
+      b.atkWeakTimer = Math.max(0, b.atkWeakTimer - dt);
+      if (b.atkWeakTimer <= 0) b.atkWeakMult = 1;
+    }
+    if (b.electrifiedTimer > 0) {
+      b.electrifiedTimer = Math.max(0, b.electrifiedTimer - dt);
+      if (b.electrifiedTimer <= 0) b.electrifiedWeaponId = null;
+    }
+
+    b.weaponSwitchTimer -= dt;
+    if (b.weaponSwitchTimer <= 0) {
+      b.weaponSwitchTimer = 6.5 + Math.random() * 7.5;
+      b.weapon = pickRandomWeapon();
+      b.burstLeft = 0;
+    }
+
+    if (b.burnTimer > 0) {
+      b.burnTimer -= dt;
+      b.burnTick += dt;
+      if (b.burnTick >= 0.4) {
+        b.burnTick -= 0.4;
+        applyDamageToBot(
+          room,
+          b,
+          Math.max(2, Math.round(b.burnDps * 0.4)),
+          b.burnOwnerId,
+          '燃焼',
+          false,
+        );
+        if (b.isDead) continue;
+      }
+    }
+    if (b.bleedTimer > 0) {
+      b.bleedTimer -= dt;
+      b.bleedTick += dt;
+      if (b.bleedTick >= 0.4) {
+        b.bleedTick -= 0.4;
+        applyDamageToBot(
+          room,
+          b,
+          Math.max(2, Math.round(b.bleedDps * 0.4)),
+          b.bleedOwnerId,
+          '出血',
+          false,
+        );
+        if (b.isDead) continue;
+      }
+    }
+
+    if (b.stunTimer > 0) {
+      b.stunTimer = Math.max(0, b.stunTimer - dt);
+      continue;
+    }
+
+    if (b.blindTimer > 0) {
+      b.blindTimer = Math.max(0, b.blindTimer - dt);
+      b.isWindingUp = false;
+      b.burstLeft = 0;
+      b.yaw += dt * 4.5;
+      const nx = Math.sin(b.yaw) * b.speed * 0.35;
+      const nz = Math.cos(b.yaw) * b.speed * 0.35;
+      if (!hitsArenaWall(b.x + nx * dt, b.z, b.y, 0.72)) b.x += nx * dt;
+      if (!hitsArenaWall(b.x, b.z + nz * dt, b.y, 0.72)) b.z += nz * dt;
+      continue;
+    }
+
+    // Find nearest alive hostile actor (player or bot)
+    let bestTarget:
+      | { kind: 'player'; ref: ServerPlayer; x: number; y: number; z: number; dist: number }
+      | { kind: 'bot'; ref: ServerBot; x: number; y: number; z: number; dist: number }
+      | null = null;
+    let bestDist = Infinity;
+
+    for (const p of room.players.values()) {
+      if (p.isDead || p.stealth || !isHostile(room, b.team, b.id, p.combatTeam, p.id)) continue;
+      const d = Math.hypot(p.x - b.x, p.z - b.z);
+      if (d < bestDist) {
+        bestDist = d;
+        bestTarget = { kind: 'player', ref: p, x: p.x, y: p.y + 1.15, z: p.z, dist: d };
+      }
+    }
+    for (const other of room.bots) {
+      if (other.isDead || other.id === b.id || !isHostile(room, b.team, b.id, other.team, other.id)) continue;
+      const d = Math.hypot(other.x - b.x, other.z - b.z);
+      if (d < bestDist) {
+        bestDist = d;
+        bestTarget = { kind: 'bot', ref: other, x: other.x, y: other.y + 1.05, z: other.z, dist: d };
+      }
+    }
+
+    if (!bestTarget) {
+      b.isWindingUp = false;
+      b.burstLeft = 0;
+      continue;
+    }
+
+    const toX = bestTarget.x - b.x;
+    const toZ = bestTarget.z - b.z;
+    const horizDist = Math.hypot(toX, toZ);
+    b.yaw = Math.atan2(toX, toZ);
+
+    const slowFactor = b.slowTimer > 0 ? 0.45 : 1.0;
+    const w = b.weapon;
+    const preferredDist =
+      w.special === 'crimson_lightning'
+        ? 12.0
+        : w.special === 'naginata_curse'
+        ? 22.0
+        : w.category === 'melee'
+        ? 2.6
+        : w.archetype === 'flamethrower' || w.archetype === 'shotgun' || w.archetype === 'tesla'
+        ? 10.5
+        : w.category === 'sniper'
+        ? 26.0
+        : 16.5;
+
+    b.strafeTimer -= dt;
+    if (b.strafeTimer <= 0) {
+      b.strafeSign *= -1;
+      b.strafeTimer = 1.4 + Math.random() * 2.0;
+    }
+
+    if (horizDist > 0.1) {
+      const nx = toX / horizDist;
+      const nz = toZ / horizDist;
+      const px = -nz * b.strafeSign;
+      const pz = nx * b.strafeSign;
+
+      let moveX = 0;
+      let moveZ = 0;
+      if (horizDist > preferredDist + 2) {
+        moveX += nx;
+        moveZ += nz;
+      } else if (horizDist < preferredDist - 3 && w.category === 'sniper') {
+        moveX -= nx * 0.8;
+        moveZ -= nz * 0.8;
+      }
+      moveX += px * 0.55;
+      moveZ += pz * 0.55;
+
+      const mLen = Math.hypot(moveX, moveZ) || 1;
+      const spd = b.speed * w.moveSpeedMult * b.moveSpeedMult * slowFactor;
+      const damp = 1 - Math.exp(-8 * dt);
+      b.vx += ((moveX / mLen) * spd - b.vx) * damp;
+      b.vz += ((moveZ / mLen) * spd - b.vz) * damp;
+    }
+
+    b.vy -= 22 * dt;
+    const hitR = b.archetype === 'scout' ? 0.62 : 0.72;
+    const nextX = b.x + b.vx * dt;
+    if (!hitsArenaWall(nextX, b.z, b.y, hitR)) b.x = nextX;
+    const nextZ = b.z + b.vz * dt;
+    if (!hitsArenaWall(b.x, nextZ, b.y, hitR)) b.z = nextZ;
+
+    b.y += b.vy * dt;
+    const floorY = getArenaFloorHeight(b.x, b.z, b.y);
+    if (b.y <= floorY) {
+      b.y = floorY;
+      b.vy = 0;
+      if (b.noJumpTimer <= 0 && Math.random() < dt * 0.22 * b.jumpMult) {
+        b.vy = 7.4 * b.jumpMult;
+      }
+    }
+
+    const rSq = b.x * b.x + b.z * b.z;
+    if (rSq > (ARENA_RADIUS - 1.5) ** 2) {
+      const d = Math.sqrt(rSq);
+      b.x = (b.x / d) * (ARENA_RADIUS - 1.5);
+      b.z = (b.z / d) * (ARENA_RADIUS - 1.5);
+    }
+
+    // Attack logic
+    const originY = b.y + 1.1;
+    const isWindInf = w.special === 'wind_infinite_slash';
+    const isCrimsonLightning = w.special === 'crimson_lightning';
+    const effectiveRange = isWindInf ? 999 : Math.min(w.range, 56);
+    const hasLoS =
+      w.special === 'wall_pierce' ||
+      isWindInf ||
+      isCrimsonLightning ||
+      !segmentHitsArenaObstacle(b.x, originY, b.z, bestTarget.x, bestTarget.y, bestTarget.z);
+
+    const fireServerBotShot = () => {
+      if (!bestTarget) return;
+      const dx = bestTarget.x - b.x;
+      const dy = bestTarget.y - originY;
+      const dz = bestTarget.z - b.z;
+      const dist3d = Math.hypot(dx, dy, dz) || 1;
+      const dirX = dx / dist3d;
+      const dirZ = dz / dist3d;
+
+      // Accuracy scales with distance and weapon spread
+      const isBotNaginata = w.special === 'naginata_curse';
+      const hitChanceBase =
+        isWindInf
+          ? Math.max(0.28, 0.84 - dist3d * 0.008)
+          : isCrimsonLightning
+          ? Math.max(0.28, Math.min(0.86, 0.86 - dist3d * 0.009))
+          : isBotNaginata
+          ? Math.max(0.26, Math.min(0.88, 0.88 - dist3d * 0.009))
+          : w.category === 'melee'
+          ? dist3d <= w.range + 0.8
+            ? 0.88
+            : 0
+          : Math.max(0.18, Math.min(0.86, 0.88 - dist3d * 0.011 - w.spread * 2.5));
+      const hitChance = b.sensDownTimer > 0 ? hitChanceBase * 0.52 : hitChanceBase;
+
+      const didHit = hasLoS && dist3d <= effectiveRange + 2 && Math.random() <= hitChance;
+
+      broadcastRoom(room, {
+        type: 'match:fx',
+        fx: {
+          senderId: b.id,
+          kind: isCrimsonLightning ? 'lightning' : w.explosionRadius > 0 && !isWindInf ? 'shockwave' : 'tracer',
+          startX: b.x,
+          startY: originY,
+          startZ: b.z,
+          endX: bestTarget.x + (Math.random() - 0.5) * 0.6,
+          endY: bestTarget.y + (Math.random() - 0.5) * 0.4,
+          endZ: bestTarget.z + (Math.random() - 0.5) * 0.6,
+          colorHex: w.accentColor,
+          radius: w.explosionRadius > 0 && !isWindInf ? w.explosionRadius : undefined,
+          widthScale: isWindInf
+            ? 1.8
+            : isCrimsonLightning
+            ? 2.2
+            : w.special === 'prototype_spring'
+            ? 3.8
+            : isBotNaginata || w.archetype === 'inori_kouka' || w.archetype === 'anima_ghostwriter' || w.archetype === 'sloth_creature'
+            ? 1.55
+            : w.category === 'sniper'
+            ? 1.5
+            : 1.0,
+          duration: isWindInf || isCrimsonLightning || isBotNaginata || w.special === 'prototype_spring' ? 0.28 : w.category === 'sniper' ? 0.2 : 0.09,
+        },
+      });
+
+      if (!didHit) return;
+
+      if (isCrimsonLightning) {
+        broadcastRoom(room, {
+          type: 'match:fx',
+          fx: {
+            senderId: b.id,
+            kind: 'crimson_drop',
+            startX: bestTarget.ref.x,
+            startY: bestTarget.ref.y,
+            startZ: bestTarget.ref.z,
+            colorHex: w.accentColor,
+          },
+        });
+      }
+
+      if (w.special === 'naginata_curse') {
+        broadcastRoom(room, {
+          type: 'match:fx',
+          fx: {
+            senderId: b.id,
+            kind: 'feet_aura',
+            startX: bestTarget.ref.x,
+            startY: bestTarget.ref.y,
+            startZ: bestTarget.ref.z,
+            colorHex: w.accentColor,
+          },
+        });
+      }
+
+      const isHead = Math.random() < (w.category === 'sniper' ? 0.26 : 0.14);
+      const scaleFactor = w.category === 'melee' ? 0.4 : w.pellets > 1 ? Math.min(w.pellets, 4) * 0.45 : 0.36;
+      const weakBotScale = b.atkWeakTimer > 0 ? b.atkWeakMult : 1.0;
+      const rawDmg = Math.max(8, Math.round(w.damage * scaleFactor * b.damageMult * weakBotScale * (isHead ? 1.5 : 1)));
+      const botKillScoreMult =
+        room.settings.mode === 'free_for_all' && w.special === 'naginata_curse' ? 1.2 : 1;
+
+      if (w.special === 'shotgun_lifesteal' || w.special === 'prototype_spring') {
+        b.hp = Math.min(b.maxHp, b.hp + 12);
+      }
+
+      const botSensDown =
+        w.special === 'sens_down'
+          ? 4.5
+          : w.special === 'prototype_spring' && Math.random() < 0.33
+          ? 4.2
+          : undefined;
+
+      if (bestTarget.kind === 'player') {
+        const pDmg = Math.max(6, Math.round(rawDmg * 0.78));
+        const botWeakSec = w.special === 'atk_halve' || w.special === 'atk_weaken_33' ? 5.0 : undefined;
+        const botWeakFactor = w.special === 'atk_weaken_33' ? 0.67 : 0.5;
+        applyDamageToPlayer(
+          room,
+          bestTarget.ref,
+          pDmg,
+          b.id,
+          b.weapon.jpName,
+          isHead,
+          false,
+          dirX,
+          dirZ,
+          w.special === 'burn' ? 10 : undefined,
+          w.special === 'wind_blind' ? 2.5 : w.special === 'blind_nojump' ? 2.4 : undefined,
+          botSensDown,
+          botWeakSec,
+          w.special === 'naginata_curse' ? true : undefined,
+          botKillScoreMult,
+          botWeakFactor,
+          undefined,
+          isCrimsonLightning ? 4.0 : undefined,
+          w.special === 'slow_bleed' ? 3.5 : undefined,
+          w.special === 'slow_bleed' ? 16 : undefined,
+          w.special === 'blind_nojump' ? 4.2 : undefined,
+        );
+      } else {
+        applyDamageToBot(
+          room,
+          bestTarget.ref,
+          rawDmg,
+          b.id,
+          b.weapon.jpName,
+          isHead,
+          w.special,
+          dirX,
+          dirZ,
+          w.special === 'burn' ? 18 : undefined,
+          botKillScoreMult,
+          botSensDown,
+        );
+      }
+    };
+
+    const isBotElectrified = b.electrifiedTimer > 0 && b.electrifiedWeaponId === b.weapon.id;
+    if (isBotElectrified) {
+      b.isWindingUp = false;
+      b.burstLeft = 0;
+    } else if (b.isWindingUp) {
+      b.windupTimer -= dt;
+      if (b.windupTimer <= 0) {
+        b.isWindingUp = false;
+        fireServerBotShot();
+        if (w.fireMode === 'auto' && b.burstLeft <= 0) {
+          b.burstLeft = w.archetype === 'flamethrower' ? 4 : 3;
+        }
+        if (b.burstLeft > 0) {
+          b.burstLeft--;
+          b.fireCooldown = Math.max(0.14, 1 / Math.min(w.fireRate, 6.5));
+        } else {
+          const baseCd =
+            w.category === 'sniper'
+              ? 1.9 + Math.random() * 0.6
+              : w.category === 'heavy'
+              ? 1.5 + Math.random() * 0.6
+              : 0.75 + Math.random() * 0.7;
+          b.fireCooldown = baseCd / b.reloadSpeedMult;
+        }
+      }
+    } else {
+      b.fireCooldown -= dt * slowFactor * b.reloadSpeedMult;
+      if (b.fireCooldown <= 0 && bestTarget.dist <= effectiveRange + 2) {
+        if (b.burstLeft > 0) {
+          fireServerBotShot();
+          b.burstLeft--;
+          b.fireCooldown =
+            b.burstLeft > 0
+              ? Math.max(0.14, 1 / Math.min(w.fireRate, 6.5))
+              : (0.85 + Math.random() * 0.75) / b.reloadSpeedMult;
+        } else if (hasLoS) {
+          b.isWindingUp = true;
+          b.windupTimer = w.category === 'sniper' ? 0.68 : 0.28;
+        } else {
+          b.fireCooldown = 0.35;
+        }
+      }
+    }
+  }
+
+  broadcastRoom(room, {
+    type: 'match:tick',
+    matchTimeRemaining: room.matchTimeRemaining,
+    team1Score: room.team1Score,
+    team2Score: room.team2Score,
+    actors: toActorList(room),
+  });
+}
+
+function leaveCurrentRoom(ws: WebSocket) {
+  const binding = clientRoomMap.get(ws);
+  if (!binding) return;
+  clientRoomMap.delete(ws);
+
+  const room = rooms.get(binding.roomCode);
+  if (!room) return;
+  const player = room.players.get(binding.playerId);
+  if (player && player.ws !== ws) return;
+  room.players.delete(binding.playerId);
+
+  if (room.players.size === 0) {
+    room.emptyAt = Date.now();
+    return;
+  }
+
+  if (room.hostId === binding.playerId) {
+    const nextHost = room.players.values().next().value as ServerPlayer | undefined;
+    if (nextHost) {
+      nextHost.isHost = true;
+      nextHost.ready = true;
+      room.hostId = nextHost.id;
+    }
+  }
+
+  broadcastRoom(room, {
+    type: 'room:updated',
+    room: toLobbySnapshot(room),
+  });
+}
+
+function markSocketDisconnected(ws: WebSocket) {
+  const binding = clientRoomMap.get(ws);
+  if (!binding) return;
+  clientRoomMap.delete(ws);
+
+  const room = rooms.get(binding.roomCode);
+  if (!room) return;
+  const player = room.players.get(binding.playerId);
+  if (!player || player.ws !== ws) return;
+  player.disconnectedAt = Date.now();
+  player.stealth = false;
+  player.stealthTimer = 0;
+  broadcastRoom(
+    room,
+    {
+      type: 'room:updated',
+      room: toLobbySnapshot(room),
+    },
+    player.id,
+  );
+}
+
+async function bootstrap() {
+  const app = express();
+  app.use(express.json());
+
+  app.get('/api/health', (_req, res) => {
+    res.json({ ok: true, rooms: rooms.size });
+  });
+
+  app.get('/api/rooms/:code', (req, res) => {
+    const code = String(req.params.code || '').trim().toUpperCase();
+    const room = rooms.get(code);
+    if (!room) {
+      res.status(404).json({ exists: false });
+      return;
+    }
+    res.json({
+      exists: true,
+      phase: room.phase,
+      playerCount: room.players.size,
+      settings: room.settings,
+    });
+  });
+
+  const serveDist = () => {
+    const distDir = resolveDistDir();
+    if (distDir) {
+      app.use(express.static(distDir));
+      app.get('*', (_req, res) => {
+        res.sendFile(path.join(distDir, 'index.html'));
+      });
+      return true;
+    }
+    return false;
+  };
+
+  if (isDev) {
+    try {
+      const vitePkg = 'vite';
+      const { createServer: createViteServer } = await import(/* @vite-ignore */ vitePkg);
+      const vite = await createViteServer({
+        server: { middlewareMode: true, hmr: false },
+        appType: 'spa',
+      });
+      app.use(vite.middlewares);
+    } catch (err) {
+      console.warn('Vite dev middleware unavailable, falling back to static dist:', err);
+      serveDist();
+    }
+  } else {
+    serveDist();
+  }
+
+  const server = http.createServer(app);
+  const wss = new WebSocketServer({ server, path: '/ws' });
+  wss.on('error', (err: NodeJS.ErrnoException) => {
+    if (err.code === 'EADDRINUSE') return;
+    console.error('WebSocket server error:', err);
+  });
+
+  wss.on('connection', (ws) => {
+    socketAliveMap.set(ws, true);
+    ws.on('pong', () => {
+      socketAliveMap.set(ws, true);
+    });
+
+    ws.on('message', (rawBuf) => {
+      socketAliveMap.set(ws, true);
+      let msg: MpClientMsg;
+      try {
+        msg = JSON.parse(rawBuf.toString()) as MpClientMsg;
+      } catch {
+        return;
+      }
+
+      if (!msg || typeof msg.type !== 'string') return;
+
+      if (msg.type === 'ping') {
+        sendMsg(ws, { type: 'pong' });
+        return;
+      }
+
+      if (msg.type === 'room:create') {
+        leaveCurrentRoom(ws);
+        const code = generateRoomCode();
+        const playerId = `p_${globalPlayerSeq++}`;
+        const reconnectToken = generateReconnectToken();
+        const armorLoadout = sanitizeArmorLoadout(msg.armorLoadout);
+        const bonuses = computeArmorBonuses(armorLoadout);
+
+        const player: ServerPlayer = {
+          id: playerId,
+          reconnectToken,
+          disconnectedAt: null,
+          ws,
+          name: sanitizeName(msg.playerName, 'HOST'),
+          lobbyTeam: 1,
+          combatTeam: 1,
+          isHost: true,
+          ready: true,
+          weaponId: sanitizeWeaponId(msg.weaponId),
+          loadoutIds: [],
+          armorLoadout,
+          x: 0,
+          y: 0,
+          z: 26,
+          yaw: 0,
+          pitch: 0,
+          hp: 100 + bonuses.bonusHp,
+          maxHp: 100 + bonuses.bonusHp,
+          shield: 50 + bonuses.bonusShield,
+          maxShield: 50 + bonuses.bonusShield,
+          shieldRegenDelay: 0,
+          isDead: false,
+          respawnTimer: 0,
+          invulnTimer: 0,
+          stealth: false,
+          stealthTimer: 0,
+          pseudoStealth: false,
+          guardTimer: 0,
+          guardCooldown: 0,
+          lastStateAt: Date.now(),
+          orbitShield: false,
+          crowBuffTimer: 0,
+          burnTimer: 0,
+          burnTick: 0,
+          burnDps: 0,
+          burnOwnerId: '',
+          slowTimer: 0,
+          noJumpTimer: 0,
+          bleedTimer: 0,
+          bleedTick: 0,
+          bleedDps: 0,
+          bleedOwnerId: '',
+          sensDownTimer: 0,
+          atkWeakTimer: 0,
+          atkWeakMult: 1,
+          electrifiedTimer: 0,
+          electrifiedWeaponId: null,
+          kills: 0,
+          deaths: 0,
+          score: 0,
+        };
+
+        const room: ServerRoom = {
+          code,
+          hostId: playerId,
+          phase: 'lobby',
+          settings: sanitizeSettings(msg.settings),
+          players: new Map([[playerId, player]]),
+          bots: [],
+          matchTimeRemaining: 180,
+          team1Score: 0,
+          team2Score: 0,
+          nextKillFeedId: 1,
+          nextChatId: 1,
+          nextFfaTeamSeq: 11,
+          emptyAt: null,
+        };
+
+        rooms.set(code, room);
+        clientRoomMap.set(ws, { roomCode: code, playerId });
+        sendMsg(ws, {
+          type: 'room:joined',
+          playerId,
+          reconnectToken,
+          room: toLobbySnapshot(room),
+        });
+        return;
+      }
+
+      if (msg.type === 'room:rejoin') {
+        const code = String(msg.roomCode || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+        const room = rooms.get(code);
+        if (!room) {
+          sendMsg(ws, { type: 'room:error', message: `ルーム「${code}」が見つかりません。` });
+          return;
+        }
+        const player = room.players.get(msg.playerId);
+        if (!player || player.reconnectToken !== msg.reconnectToken) {
+          sendMsg(ws, { type: 'room:error', message: 'セッションの有効期限が切れました。再度参加してください。' });
+          return;
+        }
+        const prevBinding = clientRoomMap.get(ws);
+        if (prevBinding && (prevBinding.roomCode !== code || prevBinding.playerId !== player.id)) {
+          leaveCurrentRoom(ws);
+        }
+        player.ws = ws;
+        player.disconnectedAt = null;
+        player.lastStateAt = Date.now();
+        room.emptyAt = null;
+        clientRoomMap.set(ws, { roomCode: code, playerId: player.id });
+        const snap = toLobbySnapshot(room);
+        sendMsg(ws, {
+          type: 'room:joined',
+          playerId: player.id,
+          reconnectToken: player.reconnectToken,
+          room: snap,
+        });
+        broadcastRoom(room, { type: 'room:updated', room: snap }, player.id);
+        if (room.phase === 'playing') {
+          sendMsg(ws, {
+            type: 'match:started',
+            playerId: player.id,
+            isResync: true,
+            room: snap,
+            localTeam: player.combatTeam,
+            spawn: { x: player.x, y: player.y, z: player.z, yaw: player.yaw },
+            actors: toActorList(room),
+          });
+          if (player.isDead) {
+            sendMsg(ws, {
+              type: 'match:you_killed',
+              respawnTimer: Math.max(0.2, player.respawnTimer),
+              killerName: 'RESYNC',
+            });
+          }
+        }
+        return;
+      }
+
+      if (msg.type === 'room:join') {
+        const code = String(msg.roomCode || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+        const room = rooms.get(code);
+        if (!room) {
+          sendMsg(ws, { type: 'room:error', message: `ルーム「${code}」が見つかりません。（公開URL/同じURLで作成されたコードかご確認ください）` });
+          return;
+        }
+        if (room.players.size >= 10) {
+          sendMsg(ws, { type: 'room:error', message: 'このルームは満員（最大10人）です。' });
+          return;
+        }
+
+        leaveCurrentRoom(ws);
+        if (room.phase === 'ended') {
+          room.phase = 'lobby';
+          room.bots = [];
+          for (const existing of room.players.values()) {
+            existing.ready = existing.isHost;
+          }
+        }
+        room.emptyAt = null;
+        const playerId = `p_${globalPlayerSeq++}`;
+        const reconnectToken = generateReconnectToken();
+
+        // Auto-balance initial lobby team
+        let t1 = 0;
+        let t2 = 0;
+        for (const existing of room.players.values()) {
+          if (existing.lobbyTeam === 1) t1++;
+          else t2++;
+        }
+        const assignedTeam: 1 | 2 = t1 <= t2 ? 1 : 2;
+        const armorLoadout = sanitizeArmorLoadout(msg.armorLoadout);
+        const bonuses = computeArmorBonuses(armorLoadout);
+        const ffaTeam = room.nextFfaTeamSeq++;
+
+        const player: ServerPlayer = {
+          id: playerId,
+          reconnectToken,
+          disconnectedAt: null,
+          ws,
+          name: sanitizeName(msg.playerName, `PLAYER-${globalPlayerSeq}`),
+          lobbyTeam: assignedTeam,
+          combatTeam: room.settings.mode === 'free_for_all' ? ffaTeam : assignedTeam,
+          isHost: false,
+          ready: false,
+          weaponId: sanitizeWeaponId(msg.weaponId),
+          loadoutIds: [],
+          armorLoadout,
+          x: 0,
+          y: 0,
+          z: 26,
+          yaw: 0,
+          pitch: 0,
+          hp: 100 + bonuses.bonusHp,
+          maxHp: 100 + bonuses.bonusHp,
+          shield: 50 + bonuses.bonusShield,
+          maxShield: 50 + bonuses.bonusShield,
+          shieldRegenDelay: 0,
+          isDead: false,
+          respawnTimer: 0,
+          invulnTimer: 1.5,
+          stealth: false,
+          stealthTimer: 0,
+          pseudoStealth: false,
+          guardTimer: 0,
+          guardCooldown: 0,
+          lastStateAt: Date.now(),
+          orbitShield: false,
+          crowBuffTimer: 0,
+          burnTimer: 0,
+          burnTick: 0,
+          burnDps: 0,
+          burnOwnerId: '',
+          slowTimer: 0,
+          noJumpTimer: 0,
+          bleedTimer: 0,
+          bleedTick: 0,
+          bleedDps: 0,
+          bleedOwnerId: '',
+          sensDownTimer: 0,
+          atkWeakTimer: 0,
+          atkWeakMult: 1,
+          electrifiedTimer: 0,
+          electrifiedWeaponId: null,
+          kills: 0,
+          deaths: 0,
+          score: 0,
+        };
+
+        room.players.set(playerId, player);
+        clientRoomMap.set(ws, { roomCode: code, playerId });
+
+        const snap = toLobbySnapshot(room);
+        sendMsg(ws, {
+          type: 'room:joined',
+          playerId,
+          reconnectToken,
+          room: snap,
+        });
+        broadcastRoom(room, { type: 'room:updated', room: snap }, playerId);
+
+        // If joining mid-match, drop right into the live match!
+        if (room.phase === 'playing') {
+          const sp = pickSafeSpawn(room, playerId, player.combatTeam);
+          player.x = sp.x;
+          player.y = sp.y;
+          player.z = sp.z;
+          player.yaw = sp.yaw;
+          sendMsg(ws, {
+            type: 'match:started',
+            playerId,
+            room: snap,
+            localTeam: player.combatTeam,
+            spawn: sp,
+            actors: toActorList(room),
+          });
+        }
+        return;
+      }
+
+      if (msg.type === 'room:leave') {
+        leaveCurrentRoom(ws);
+        return;
+      }
+
+      const binding = clientRoomMap.get(ws);
+      if (!binding) return;
+      const room = rooms.get(binding.roomCode);
+      if (!room) return;
+      const player = room.players.get(binding.playerId);
+      if (!player) return;
+
+      if (msg.type === 'room:update_settings') {
+        if (!player.isHost || room.phase === 'playing') return;
+        room.settings = sanitizeSettings(msg.settings, room.settings);
+        broadcastRoom(room, { type: 'room:updated', room: toLobbySnapshot(room) });
+        return;
+      }
+
+      if (msg.type === 'room:switch_team') {
+        if (room.phase === 'playing') return;
+        player.lobbyTeam = msg.team === 2 ? 2 : 1;
+        broadcastRoom(room, { type: 'room:updated', room: toLobbySnapshot(room) });
+        return;
+      }
+
+      if (msg.type === 'room:toggle_ready') {
+        if (room.phase === 'playing') return;
+        player.ready = player.isHost ? true : Boolean(msg.ready);
+        broadcastRoom(room, { type: 'room:updated', room: toLobbySnapshot(room) });
+        return;
+      }
+
+      if (msg.type === 'room:update_profile') {
+        if (msg.playerName !== undefined) {
+          player.name = sanitizeName(msg.playerName, player.name);
+        }
+        if (msg.weaponId !== undefined) {
+          player.weaponId = sanitizeWeaponId(msg.weaponId);
+        }
+        if (msg.armorLoadout !== undefined) {
+          player.armorLoadout = sanitizeArmorLoadout(msg.armorLoadout);
+          const bonuses = computeArmorBonuses(player.armorLoadout);
+          player.maxHp = 100 + bonuses.bonusHp;
+          player.maxShield = 50 + bonuses.bonusShield;
+          player.hp = Math.min(player.maxHp, player.hp);
+          player.shield = Math.min(player.maxShield, player.shield);
+        }
+        broadcastRoom(room, { type: 'room:updated', room: toLobbySnapshot(room) });
+        return;
+      }
+
+      if (msg.type === 'room:chat') {
+        const text = typeof msg.text === 'string' ? msg.text.trim().slice(0, 120) : '';
+        if (!text) return;
+        broadcastRoom(room, {
+          type: 'room:chat',
+          message: {
+            id: room.nextChatId++,
+            senderName: player.name,
+            senderTeam: room.phase === 'playing' ? player.combatTeam : player.lobbyTeam,
+            text,
+            timestamp: Date.now(),
+          },
+        });
+        return;
+      }
+
+      if (msg.type === 'room:start_match') {
+        if (!player.isHost || room.phase === 'playing') return;
+        startMatch(room);
+        return;
+      }
+
+      if (msg.type === 'room:return_lobby') {
+        if (room.phase === 'playing' && !player.isHost) {
+          sendMsg(ws, { type: 'room:updated', room: toLobbySnapshot(room) });
+          return;
+        }
+        room.phase = 'lobby';
+        room.bots = [];
+        for (const p of room.players.values()) {
+          p.ready = p.isHost;
+          p.stealth = false;
+          p.stealthTimer = 0;
+          p.pseudoStealth = false;
+          p.guardTimer = 0;
+          p.guardCooldown = 0;
+          p.orbitShield = false;
+        }
+        broadcastRoom(room, { type: 'room:updated', room: toLobbySnapshot(room) });
+        return;
+      }
+
+      if (room.phase !== 'playing') return;
+
+      if (msg.type === 'player:state') {
+        player.lastStateAt = Date.now();
+        if (!player.isDead) {
+          player.x = Number.isFinite(msg.x) ? Math.max(-55, Math.min(55, msg.x)) : player.x;
+          player.y = Number.isFinite(msg.y) ? Math.max(-5, Math.min(40, msg.y)) : player.y;
+          player.z = Number.isFinite(msg.z) ? Math.max(-55, Math.min(55, msg.z)) : player.z;
+          player.yaw = Number.isFinite(msg.yaw) ? msg.yaw : player.yaw;
+          player.pitch = Number.isFinite(msg.pitch) ? msg.pitch : player.pitch;
+          const wantsStealth = Boolean(msg.stealth);
+          if (wantsStealth && !player.stealth) {
+            player.stealthTimer = 3.2;
+          } else if (!wantsStealth) {
+            player.stealthTimer = 0;
+          }
+          player.stealth = wantsStealth && player.stealthTimer > 0;
+          player.pseudoStealth = Boolean(msg.pseudoStealth);
+          player.orbitShield = Boolean(msg.orbitShield);
+        } else {
+          player.stealth = false;
+          player.stealthTimer = 0;
+          player.pseudoStealth = false;
+        }
+        player.weaponId = sanitizeWeaponId(msg.weaponId);
+        if (Array.isArray(msg.loadoutIds)) {
+          player.loadoutIds = msg.loadoutIds
+            .filter((id): id is string => typeof id === 'string' && Boolean(WEAPON_BY_ID[id]))
+            .slice(0, 6);
+        }
+        if (msg.armorLoadout) {
+          player.armorLoadout = sanitizeArmorLoadout(msg.armorLoadout);
+        }
+        return;
+      }
+
+      if (msg.type === 'player:guard') {
+        if (player.isDead) return;
+        if (player.guardTimer <= 0 && player.guardCooldown <= 0) {
+          player.guardTimer = 1.5;
+        }
+        return;
+      }
+
+      if (msg.type === 'player:heal') {
+        if (player.isDead) return;
+        const hpDelta = Number.isFinite(msg.hpDelta) ? Math.max(0, Math.min(60, msg.hpDelta)) : 0;
+        const shDelta = Number.isFinite(msg.shieldDelta) ? Math.max(0, Math.min(60, msg.shieldDelta)) : 0;
+        player.hp = Math.min(player.maxHp, player.hp + hpDelta);
+        player.shield = Math.min(player.maxShield, player.shield + shDelta);
+        return;
+      }
+
+      if (msg.type === 'combat:fx') {
+        if (
+          !Number.isFinite(msg.startX) ||
+          !Number.isFinite(msg.startY) ||
+          !Number.isFinite(msg.startZ)
+        ) {
+          return;
+        }
+        broadcastRoom(
+          room,
+          {
+            type: 'match:fx',
+            fx: {
+              senderId: player.id,
+              kind: msg.kind,
+              startX: msg.startX,
+              startY: msg.startY,
+              startZ: msg.startZ,
+              endX: typeof msg.endX === 'number' && Number.isFinite(msg.endX) ? msg.endX : undefined,
+              endY: typeof msg.endY === 'number' && Number.isFinite(msg.endY) ? msg.endY : undefined,
+              endZ: typeof msg.endZ === 'number' && Number.isFinite(msg.endZ) ? msg.endZ : undefined,
+              colorHex: typeof msg.colorHex === 'string' ? msg.colorHex : '#38bdf8',
+              radius:
+                typeof msg.radius === 'number' && Number.isFinite(msg.radius) ? msg.radius : undefined,
+              widthScale:
+                typeof msg.widthScale === 'number' && Number.isFinite(msg.widthScale)
+                  ? msg.widthScale
+                  : undefined,
+              duration:
+                typeof msg.duration === 'number' && Number.isFinite(msg.duration)
+                  ? msg.duration
+                  : undefined,
+            },
+          },
+          player.id,
+        );
+        return;
+      }
+
+      if (msg.type === 'combat:attack') {
+        if (player.isDead) return;
+        if (!Number.isFinite(msg.damage)) return;
+        const w = WEAPON_BY_ID[msg.weaponId];
+        const g = GADGET_BY_ID[msg.weaponId];
+        const weaponName = w?.jpName ?? g?.jpName ?? '攻撃';
+        const effectiveSpecial = w?.special ?? msg.special;
+        const baseMax = w?.special === 'prototype_spring' ? 380 : w ? w.damage * 2.8 : g ? g.damage * 1.6 : 180;
+        let clampedDmg = Math.max(1, Math.min(Math.round(baseMax * 1.6), Math.round(msg.damage)));
+        if (player.atkWeakTimer > 0) {
+          if (msg.atkWeakApplied) {
+            clampedDmg = Math.max(1, Math.min(Math.round(baseMax * Math.max(0.85, player.atkWeakMult * 1.6)), clampedDmg));
+          } else {
+            clampedDmg = Math.max(1, Math.round(clampedDmg * player.atkWeakMult));
+          }
+        }
+        const killScoreMult =
+          room.settings.mode === 'free_for_all' && effectiveSpecial === 'naginata_curse' ? 1.2 : 1;
+        const explicitSensDown =
+          typeof msg.sensDownSec === 'number' && Number.isFinite(msg.sensDownSec)
+            ? Math.max(0, Math.min(6, msg.sensDownSec))
+            : undefined;
+        const resolvedSensDown = effectiveSpecial === 'sens_down' ? 4.5 : explicitSensDown;
+
+        const targetPlayer = room.players.get(msg.targetId);
+        if (targetPlayer) {
+          const weakSec =
+            effectiveSpecial === 'atk_halve' || effectiveSpecial === 'atk_weaken_33' ? 5.0 : undefined;
+          const weakFactor = effectiveSpecial === 'atk_weaken_33' ? 0.67 : 0.5;
+          let blockedByGuard = false;
+          const killed = applyDamageToPlayer(
+            room,
+            targetPlayer,
+            clampedDmg,
+            player.id,
+            weaponName,
+            Boolean(msg.isHeadshot),
+            false,
+            msg.pushX,
+            msg.pushZ,
+            msg.burnDps,
+            effectiveSpecial === 'wind_blind' ? 2.8 : effectiveSpecial === 'blind_nojump' ? 2.8 : undefined,
+            resolvedSensDown,
+            weakSec,
+            effectiveSpecial === 'naginata_curse' ? true : undefined,
+            killScoreMult,
+            weakFactor,
+            () => {
+              blockedByGuard = true;
+            },
+            effectiveSpecial === 'crimson_lightning' ? 4.0 : undefined,
+            effectiveSpecial === 'cryo' ? 3.2 : effectiveSpecial === 'slow_bleed' ? 3.8 : undefined,
+            effectiveSpecial === 'slow_bleed' ? 24 : undefined,
+            effectiveSpecial === 'blind_nojump' ? 4.5 : undefined,
+          );
+          if (killed && w?.special === 'kill_stealth') {
+            player.stealth = true;
+            player.stealthTimer = 3.2;
+          }
+          if (!targetPlayer.isDead || killed) {
+            sendMsg(ws, {
+              type: 'match:hit_confirm',
+              targetId: targetPlayer.id,
+              damage: blockedByGuard ? 0 : clampedDmg,
+              isHeadshot: blockedByGuard ? false : Boolean(msg.isHeadshot),
+              killed,
+              blocked: blockedByGuard,
+            });
+          }
+          return;
+        }
+
+        const targetBot = room.bots.find((b) => b.id === msg.targetId);
+        if (targetBot) {
+          const killed = applyDamageToBot(
+            room,
+            targetBot,
+            clampedDmg,
+            player.id,
+            weaponName,
+            Boolean(msg.isHeadshot),
+            effectiveSpecial,
+            msg.pushX,
+            msg.pushZ,
+            msg.burnDps,
+            killScoreMult,
+            resolvedSensDown,
+          );
+          if (killed && w?.special === 'kill_stealth') {
+            player.stealth = true;
+            player.stealthTimer = 3.2;
+          }
+          if (!targetBot.isDead || killed) {
+            sendMsg(ws, {
+              type: 'match:hit_confirm',
+              targetId: targetBot.id,
+              damage: clampedDmg,
+              isHeadshot: Boolean(msg.isHeadshot),
+              killed,
+            });
+          }
+        }
+      }
+    });
+
+    ws.on('close', () => {
+      markSocketDisconnected(ws);
+    });
+  });
+
+  // WebSocket keepalive ping + dead-connection sweep every 15s
+  setInterval(() => {
+    for (const client of wss.clients) {
+      if (socketAliveMap.get(client) === false) {
+        try {
+          client.terminate();
+        } catch {
+          // Ignore
+        }
+        continue;
+      }
+      socketAliveMap.set(client, false);
+      if (client.readyState === WebSocket.OPEN) {
+        try {
+          client.ping();
+        } catch {
+          // Ignore
+        }
+      }
+    }
+  }, 15_000);
+
+  // 20Hz authoritative room simulation & snapshot broadcast
+  let lastTick = Date.now();
+  setInterval(() => {
+    const now = Date.now();
+    const dt = Math.min(0.1, (now - lastTick) / 1000);
+    lastTick = now;
+
+    for (const [code, room] of rooms.entries()) {
+      // Remove players whose socket stayed disconnected past grace window
+      const maxDisconnectMs = room.phase === 'playing' ? 18_000 : 60_000;
+      let removedAny = false;
+      for (const [pid, p] of room.players.entries()) {
+        if (p.disconnectedAt !== null && now - p.disconnectedAt > maxDisconnectMs) {
+          room.players.delete(pid);
+          removedAny = true;
+        }
+      }
+      if (removedAny) {
+        if (room.players.size === 0) {
+          room.emptyAt = now;
+        } else {
+          if (!room.players.has(room.hostId)) {
+            const nextHost = room.players.values().next().value as ServerPlayer | undefined;
+            if (nextHost) {
+              nextHost.isHost = true;
+              nextHost.ready = true;
+              room.hostId = nextHost.id;
+            }
+          }
+          broadcastRoom(room, { type: 'room:updated', room: toLobbySnapshot(room) });
+        }
+      }
+
+      if (room.emptyAt !== null && now - room.emptyAt > 300_000) {
+        rooms.delete(code);
+        continue;
+      }
+      if (room.phase === 'playing') {
+        tickRoom(room, dt);
+      }
+    }
+  }, 50);
+
+  let activePort = PORT;
+  let retriedFallbackPort = false;
+  server.on('error', (err: NodeJS.ErrnoException) => {
+    const fallbackPort = Number(process.env.DEFAULT_APP_PORT || 3000);
+    if (err.code === 'EADDRINUSE' && !retriedFallbackPort && activePort !== fallbackPort && fallbackPort > 0) {
+      retriedFallbackPort = true;
+      activePort = fallbackPort;
+      console.warn(`Port ${PORT} in use, falling back to port ${activePort}`);
+      server.listen(activePort, '0.0.0.0');
+      return;
+    }
+    console.error('Server listen error:', err);
+    process.exit(1);
+  });
+
+  server.listen(activePort, '0.0.0.0', () => {
+    console.log(`Vanguard Six server listening on http://0.0.0.0:${activePort}`);
+  });
+}
+
+bootstrap().catch((err) => {
+  console.error('Failed to start server:', err);
+  process.exit(1);
+});
