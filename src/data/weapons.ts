@@ -819,6 +819,37 @@ export const WEAPONS: WeaponDef[] = [
     traitLabel: '紫オーラ妖薙刀・遠距離狙撃＆スコープ・地面這い紫オーラ(命中時のみ)・FFA得点1.2倍＆敵弾薬半減',
     description: '紫色のオーラを纏った妖の薙刀。右クリックで狙撃スコープを展開し、離れた位置の敵すら狙撃銃のように一閃の霊撃で射抜く。命中時のみ敵の足元の地面から禍々しい紫のオーラが這い出して仕留め、相手の弾薬を半減させるほか、デスマッチでのキル獲得ポイントが1.2倍になる。',
   },
+  {
+    id: 'prototype_kq_h4ru',
+    slot: 3,
+    category: 'melee',
+    name: 'Prototype KQ:H4R_U',
+    jpName: 'プロトタイプ・KQ:H4R_U',
+    rank: 5,
+    archetype: 'prototype_kq_h4ru',
+    fireMode: 'melee',
+    delivery: 'melee',
+    special: 'prototype_kq_h4ru',
+    damage: 195,
+    headshotMult: 1.5,
+    fireRate: 2.3,
+    magSize: 4,
+    reloadTime: 2.0,
+    spread: 0,
+    recoilKick: 0.036,
+    pellets: 1,
+    projectileSpeed: 0,
+    gravityScale: 0,
+    explosionRadius: 0,
+    range: 48,
+    zoomFov: 64,
+    moveSpeedMult: 1.28,
+    primaryColor: '#e2e8f0',
+    accentColor: '#f472b6',
+    traitLabel: '銀桃刀 · 4発限定 空中/壁/敵グラップラー',
+    description:
+      '白銀とピンクを基調としたプロトタイプ系グラップラー刀（装弾4発）。刀の先端からエネルギー弾を放ち、壁や敵に命中するとその地点へ高速移動・突撃し、空中に撃った場合も射程限界(48m)へ到達するとその地点へ高速移動する。',
+  },
 
   // =========================================================
   // 枠4: 広範囲に及ぶ重装武器 (heavy)
@@ -1060,9 +1091,9 @@ export const WEAPONS: WeaponDef[] = [
     moveSpeedMult: 0.9,
     primaryColor: '#e2e8f0',
     accentColor: '#a855f7',
-    traitLabel: '3又極太レーザー / 追尾紫弾8発 · 命中HP&盾回復 · 装填中疑似透明 · 33%感度低下',
+    traitLabel: '両腕ブレード兵装 · 持続3又レーザー / 追尾紫弾8発 · 命中HP&盾回復 · 装填中完全透明化',
     description:
-      '肩から腕にかけて装着される白銀と金枠の重装兵装。チャージで極太の3又レーザーを放ち、ノンチャージで軌跡を描く追尾紫弾を8発同時射出する。命中時に自身のHPとシールドを回復して33%の確率で相手の視点感度を大きく低下させ、リロード中は疑似透明化状態になる。',
+      '両腕に装着される白銀と金枠・紫晶ブレード射撃部を備えた重装兵装。長押しチャージで極太の3又レーザーを持続的に射出し続け、短押しで追尾紫弾を8発同時射出する。命中時に自身のHPとシールドを回復して33%の確率で相手の視点感度を大きく低下させ、リロード中は敵から一切見えない完全透明化状態になる。',
   },
 
   // =========================================================
@@ -1612,6 +1643,37 @@ export const WEAPONS: WeaponDef[] = [
     traitLabel: '高レート高火力万能狙撃銃・命中敵の視点感度を大幅ダウン',
     description: '高い連射レートと一撃の重さを両立した万能型スナイパーライフル。霊的な一発が命中した相手の視点感度を一定時間大きく低下させ、反撃を封じる。',
   },
+  {
+    id: 'prototype_dlxxxvi',
+    slot: 6,
+    category: 'sniper',
+    name: 'Prototype DLXXXVI',
+    jpName: 'プロトタイプ・DLXXXVI',
+    rank: 5,
+    archetype: 'prototype_dlxxxvi',
+    fireMode: 'semi',
+    delivery: 'hitscan',
+    special: 'prototype_dlxxxvi',
+    damage: 345,
+    headshotMult: 1.5,
+    fireRate: 2.65,
+    magSize: 8,
+    reloadTime: 1.75,
+    spread: 0.0001,
+    recoilKick: 0.055,
+    pellets: 1,
+    projectileSpeed: 0,
+    gravityScale: 0,
+    explosionRadius: 0,
+    range: 310,
+    zoomFov: 18,
+    moveSpeedMult: 1.0,
+    primaryColor: '#e2e8f0',
+    accentColor: '#f472b6',
+    traitLabel: '銀桃狙撃銃 · 強エイムアシスト · 命中敵を鈍足化 · 装備中撃破時に得点無効＆3秒後その場復活(CT44s)',
+    description:
+      '白銀と鮮やかなピンクを基調としたプロトタイプ系スナイパーライフル。チェックメイト級の強力なエイムアシストを備え、命中した敵の移動速度を大きく低下させる。さらにこの武器を装備中に敵へ倒された際、相手にポイントを与えず3秒後にその場で復活する（クールタイム44秒）。',
+  },
 ];
 
 export const WEAPON_BY_ID: Record<string, WeaponDef> = Object.fromEntries(
@@ -1634,6 +1696,7 @@ export function getWeaponsBySlot(slot: WeaponSlotId): WeaponDef[] {
 export interface WeaponSetBonusState {
   sakuraResist: boolean;
   crowMomentum: boolean;
+  prototypeResonance: boolean;
 }
 
 export const SAKURA_RESIST_SET_IDS = [
@@ -1648,6 +1711,12 @@ export const CROW_MOMENTUM_SET_IDS = [
   'checkmate_sniper',
 ] as const;
 
+export const PROTOTYPE_SERIES_SET_IDS = [
+  'prototype_kq_h4ru',
+  'prototype_spring',
+  'prototype_dlxxxvi',
+] as const;
+
 export function computeWeaponSetBonuses(
   weaponIds: Iterable<string>,
 ): WeaponSetBonusState {
@@ -1655,5 +1724,6 @@ export function computeWeaponSetBonuses(
   return {
     sakuraResist: SAKURA_RESIST_SET_IDS.every((id) => owned.has(id)),
     crowMomentum: CROW_MOMENTUM_SET_IDS.every((id) => owned.has(id)),
+    prototypeResonance: PROTOTYPE_SERIES_SET_IDS.every((id) => owned.has(id)),
   };
 }

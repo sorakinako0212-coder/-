@@ -9,6 +9,7 @@ export interface WeaponViewModel {
   muzzlePointLeft?: THREE.Object3D;
   muzzleFlashLeft?: THREE.Mesh;
   spinner?: THREE.Object3D;
+  spinnerLeft?: THREE.Object3D;
   leftBlade?: THREE.Group;
   rightBlade?: THREE.Group;
   leftGun?: THREE.Group;
@@ -72,16 +73,20 @@ export function buildWeaponViewModel(
     weapon.archetype === 'yumeyo_naginata' ||
     weapon.archetype === 'sloth_creature' ||
     weapon.archetype === 'anima_ghostwriter' ||
-    weapon.archetype === 'prototype_spring';
+    weapon.archetype === 'prototype_spring' ||
+    weapon.archetype === 'prototype_dlxxxvi' ||
+    weapon.archetype === 'prototype_kq_h4ru';
 
   const isProtoSpring = weapon.archetype === 'prototype_spring';
+  const isProtoDlxxxvi = weapon.archetype === 'prototype_dlxxxvi';
+  const isProtoKq = weapon.archetype === 'prototype_kq_h4ru';
   const accentColorObj = new THREE.Color(weapon.accentColor);
   const accentMat = new THREE.MeshStandardMaterial({
     color: accentColorObj,
     emissive: usesAccentEmissive ? accentColorObj : rankColor,
     emissiveIntensity: isDarkObsidian
       ? 1.15
-      : weapon.archetype === 'yumeyo_naginata' || isProtoSpring
+      : weapon.archetype === 'yumeyo_naginata' || isProtoSpring || isProtoDlxxxvi || isProtoKq
       ? 1.55
       : isEmeraldInori
       ? 1.35
@@ -106,6 +111,16 @@ export function buildWeaponViewModel(
     metalness: 0.25,
   });
 
+  const crystalPinkMat = new THREE.MeshStandardMaterial({
+    color: 0xfbcfe8,
+    emissive: 0xec4899,
+    emissiveIntensity: 1.35,
+    transparent: true,
+    opacity: 0.8,
+    roughness: 0.14,
+    metalness: 0.25,
+  });
+
   const lanternGlassMat = new THREE.MeshStandardMaterial({
     color: 0x6ee7b7,
     emissive: 0x10b981,
@@ -119,6 +134,7 @@ export function buildWeaponViewModel(
   const muzzlePoint = new THREE.Object3D();
   let muzzlePointLeft: THREE.Object3D | undefined;
   let spinner: THREE.Object3D | undefined;
+  let spinnerLeft: THREE.Object3D | undefined;
   let leftBlade: THREE.Group | undefined;
   let rightBlade: THREE.Group | undefined;
   let leftGun: THREE.Group | undefined;
@@ -771,6 +787,104 @@ export function buildWeaponViewModel(
       break;
     }
 
+    case 'prototype_kq_h4ru': {
+      // 《プロトタイプ・KQ:H4R_U》 白銀×ピンクのプロトタイプ系グラップラー刀（刀先端から射出）
+      const tiltWrap = new THREE.Group();
+      tiltWrap.position.set(0.01, -0.03, -0.08);
+      tiltWrap.rotation.set(0, 0.1, 0.16);
+      root.add(tiltWrap);
+
+      const bladePivot = new THREE.Group();
+      bladePivot.rotation.x = -0.82;
+      tiltWrap.add(bladePivot);
+
+      // 1. Sleek wrapped katana tsuka hilt + champagne-gold fuchi/kashira collars
+      addCyl(0.016, 0.018, 0.24, 12, 0, -0.14, 0, gripMat, bladePivot, 0);
+      addCyl(0.0175, 0.0175, 0.022, 12, 0, -0.255, 0, champagneGoldMat, bladePivot, 0);
+      addCyl(0.012, 0.004, 0.028, 10, 0, -0.28, 0, accentMat, bladePivot, 0);
+      addCyl(0.0175, 0.0175, 0.022, 12, 0, -0.025, 0, champagneGoldMat, bladePivot, 0);
+      // Pink diamond tsuka-ito accents along hilt
+      for (const hy of [-0.2, -0.14, -0.08]) {
+        addBox(0.028, 0.012, 0.028, 0, hy, 0, accentMat, bladePivot, 0, Math.PI / 4, 0);
+      }
+
+      // 2. Sculpted silver & pink Prototype tsuba guard + translucent pink wing crystal fins
+      addCyl(0.044, 0.044, 0.01, 14, 0, -0.006, 0, bodyMat, bladePivot, 0);
+      const tsubaRingGeo = new THREE.TorusGeometry(0.046, 0.0036, 8, 22);
+      geometries.push(tsubaRingGeo);
+      const tsubaRing = new THREE.Mesh(tsubaRingGeo, champagneGoldMat);
+      tsubaRing.rotation.x = Math.PI / 2;
+      tsubaRing.position.set(0, -0.006, 0);
+      bladePivot.add(tsubaRing);
+
+      addBox(0.01, 0.095, 0.036, -0.046, 0.04, 0.008, crystalPinkMat, bladePivot, 0.14, 0, 0.34);
+      addBox(0.01, 0.095, 0.036, 0.046, 0.04, 0.008, crystalPinkMat, bladePivot, 0.14, 0, -0.34);
+
+      // Habaki silver blade collar
+      addBox(0.013, 0.036, 0.03, 0, 0.018, 0, edgeSilverMat, bladePivot);
+      addBox(0.015, 0.012, 0.034, 0, 0.006, 0, accentMat, bladePivot);
+
+      // 3. Curved brushed-silver katana blade (ExtrudeGeometry along +Y)
+      const bladeShape = new THREE.Shape();
+      bladeShape.moveTo(-0.012, 0.02);
+      bladeShape.quadraticCurveTo(-0.01, 0.36, 0.018, 0.72); // Graceful sori spine
+      bladeShape.lineTo(0.004, 0.785); // Sharp kissaki point
+      bladeShape.quadraticCurveTo(-0.018, 0.72, -0.024, 0.36); // Cutting edge (ha)
+      bladeShape.lineTo(-0.018, 0.02);
+      bladeShape.closePath();
+
+      const katanaGeo = new THREE.ExtrudeGeometry(bladeShape, {
+        steps: 1,
+        depth: 0.004,
+        bevelEnabled: true,
+        bevelThickness: 0.0022,
+        bevelSize: 0.0016,
+        bevelSegments: 2,
+      });
+      katanaGeo.translate(0, 0, -0.002);
+      geometries.push(katanaGeo);
+      const katanaMesh = new THREE.Mesh(katanaGeo, edgeSilverMat);
+      katanaMesh.rotation.y = Math.PI / 2;
+      bladePivot.add(katanaMesh);
+
+      // Pearl-silver mune spine & glowing pink energy fuller running right up to the tip
+      const veinCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, 0.04, 0.002),
+        new THREE.Vector3(0, 0.28, 0.001),
+        new THREE.Vector3(0, 0.54, -0.006),
+        new THREE.Vector3(0, 0.745, -0.006),
+      ]);
+      const veinGeo = new THREE.TubeGeometry(veinCurve, 20, 0.0036, 8, false);
+      geometries.push(veinGeo);
+      const veinMesh = new THREE.Mesh(veinGeo, accentMat);
+      veinMesh.scale.set(1.6, 1, 1);
+      bladePivot.add(veinMesh);
+
+      // 4. Blade-tip grapple emitter assembly (twin silver-pink tip prongs + spinning emitter ring at kissaki!)
+      addBox(0.018, 0.08, 0.012, -0.014, 0.72, -0.006, bodyMat, bladePivot, 0, 0, 0.14);
+      addBox(0.018, 0.08, 0.012, 0.014, 0.72, -0.006, bodyMat, bladePivot, 0, 0, -0.14);
+
+      const tipHaloWrap = new THREE.Group();
+      tipHaloWrap.position.set(0, 0.745, -0.006);
+      tipHaloWrap.rotation.x = Math.PI / 2;
+      bladePivot.add(tipHaloWrap);
+
+      const tipRingGroup = new THREE.Group();
+      tipHaloWrap.add(tipRingGroup);
+      const tipRingGeo = new THREE.TorusGeometry(0.032, 0.0024, 8, 20);
+      geometries.push(tipRingGeo);
+      tipRingGroup.add(new THREE.Mesh(tipRingGeo, accentMat));
+      addBox(0.056, 0.005, 0.006, 0, 0.022, 0, champagneGoldMat, tipRingGroup);
+      addBox(0.056, 0.005, 0.006, 0, -0.022, 0, champagneGoldMat, tipRingGroup);
+      spinner = tipRingGroup;
+
+      // Glowing pink tip crystal node & muzzlePoint positioned directly at the katana tip!
+      addCyl(0.008, 0.002, 0.055, 8, 0, 0.79, -0.005, crystalPinkMat, bladePivot, 0);
+      muzzlePoint.position.set(0, 0.815, -0.005);
+      bladePivot.add(muzzlePoint);
+      break;
+    }
+
     case 'yumeyo_naginata': {
       // 《夢よと変わる世の中に》 紫色のオーラを纏った妖の薙刀 (Refined Spirit Naginata)
       const tiltGroup = new THREE.Group();
@@ -1116,59 +1230,220 @@ export function buildWeaponViewModel(
       break;
     }
 
+    case 'prototype_dlxxxvi': {
+      // 《プロトタイプ・DLXXXVI》 白銀×ピンクのプロトタイプ系精密スナイパーライフル
+      // Silver beveled main receiver chassis & rear stock
+      addBox(0.074, 0.09, 0.56, 0, 0.002, -0.1, bodyMat);
+      addBox(0.082, 0.024, 0.44, 0, 0.026, -0.14, edgeSilverMat);
+      addBox(0.044, 0.056, 0.22, 0, 0.004, 0.22, bodyMat);
+      addBox(0.048, 0.016, 0.2, 0, 0.032, 0.22, accentMat);
+      addBox(0.046, 0.128, 0.056, 0, -0.096, 0.07, gripMat, root, 0.26);
+      addBox(0.04, 0.122, 0.078, 0, -0.088, -0.12, edgeSilverMat);
+      addBox(0.044, 0.014, 0.082, 0, -0.12, -0.12, accentMat);
+
+      // Champagne-gold linkage collars (Prototype family motif)
+      const dlClampGeo = new THREE.TorusGeometry(0.046, 0.005, 8, 20);
+      geometries.push(dlClampGeo);
+      for (const cz of [-0.04, -0.26]) {
+        const clamp = new THREE.Mesh(dlClampGeo, champagneGoldMat);
+        clamp.position.set(0, 0.012, cz);
+        clamp.scale.set(1.04, 0.96, 1);
+        root.add(clamp);
+      }
+
+      // Crystalline rose-pink wing prism fins along receiver sides
+      addBox(0.009, 0.068, 0.18, -0.056, 0.022, -0.14, crystalPinkMat, root, 0.16, -0.18, 0.36);
+      addBox(0.009, 0.068, 0.18, 0.056, 0.022, -0.14, crystalPinkMat, root, 0.16, 0.18, -0.36);
+
+      // Twin brushed-silver split barrel rails + glowing pink crystal barrel core
+      addBox(0.02, 0.026, 0.72, -0.025, 0.022, -0.58, edgeSilverMat);
+      addBox(0.02, 0.026, 0.72, 0.025, 0.022, -0.58, edgeSilverMat);
+      addBox(0.014, 0.014, 0.7, 0, 0.022, -0.57, accentMat);
+      addCyl(0.011, 0.013, 0.68, 10, 0, 0.022, -0.56, steelMat);
+
+      // Swept forward silver & pink muzzle blade fins
+      addBox(0.012, 0.038, 0.22, 0, 0.046, -0.84, edgeSilverMat, root, -0.09);
+      addBox(0.012, 0.032, 0.2, 0, -0.004, -0.83, edgeSilverMat, root, 0.09);
+      addBox(0.056, 0.012, 0.14, 0, 0.022, -0.9, champagneGoldMat);
+      addCyl(0.01, 0.004, 0.12, 8, 0, 0.022, -0.96, crystalPinkMat);
+
+      // Spinning silver & pink arcane stabilizer ring around barrel
+      const ring = new THREE.Group();
+      ring.position.set(0, 0.022, -0.68);
+      addBox(0.072, 0.008, 0.012, 0, 0.032, 0, edgeSilverMat, ring);
+      addBox(0.072, 0.008, 0.012, 0, -0.032, 0, edgeSilverMat, ring);
+      addBox(0.008, 0.072, 0.012, 0.032, 0, 0, accentMat, ring);
+      addBox(0.008, 0.072, 0.012, -0.032, 0, 0, accentMat, ring);
+      root.add(ring);
+      spinner = ring;
+
+      // Silver-and-pink optical sniper scope
+      addCyl(0.026, 0.024, 0.24, 12, 0, 0.092, -0.12, bodyMat);
+      addBox(0.048, 0.044, 0.055, 0, 0.092, -0.25, champagneGoldMat);
+      addCyl(0.028, 0.028, 0.018, 12, 0, 0.092, -0.28, accentMat);
+      addBox(0.024, 0.012, 0.14, 0, 0.12, -0.12, accentMat);
+
+      muzzlePoint.position.set(0, 0.022, -1.03);
+      break;
+    }
+
     case 'prototype_spring': {
-      // 《プロトタイプ・スプリング》 肩から腕にかけて装着される白銀＆シャンパンゴールド＆紫晶の重装兵装
-      // Upper shoulder-mounted twin heavy rail-cannon assembly
-      addBox(0.068, 0.056, 0.58, 0.055, 0.145, -0.22, bodyMat, root, 0.04, 0, -0.06);
-      addBox(0.054, 0.036, 0.54, 0.115, 0.175, -0.24, bodyMat, root, 0.05, -0.04, -0.1);
-      // Glowing violet plasma conduits nestled inside the twin white shoulder rails
-      addCyl(0.016, 0.018, 0.48, 10, 0.055, 0.145, -0.26, accentMat, root, Math.PI / 2);
-      addCyl(0.013, 0.015, 0.44, 10, 0.115, 0.175, -0.28, crystalVioletMat, root, Math.PI / 2);
-      // Warm champagne-gold mechanical shoulder linkage & joint struts
-      addBox(0.048, 0.16, 0.075, 0.068, 0.055, 0.02, champagneGoldMat, root, 0.16, 0, -0.08);
-      addBox(0.095, 0.036, 0.12, 0.052, 0.085, -0.06, champagneGoldMat, root, 0, 0, -0.14);
-      addCyl(0.024, 0.028, 0.12, 10, 0.055, 0.145, -0.54, champagneGoldMat, root, Math.PI / 2);
+      // 《プロトタイプ・スプリング》 両腕装着型の白銀＆シャンパンゴールド＆紫晶ブレード兵装
+      muzzlePointLeft = new THREE.Object3D();
 
-      // Heavy vertical forearm gauntlet shield chassis hugging the right arm
-      addBox(0.066, 0.22, 0.46, 0.018, -0.035, -0.2, bodyMat);
-      addBox(0.042, 0.18, 0.52, -0.018, -0.045, -0.25, gripMat);
-      // Pearl-white beveled front shield plates flanking central glowing amethyst core slit
-      addBox(0.022, 0.24, 0.48, 0.054, -0.03, -0.25, bodyMat, root, 0.08, 0, 0.06);
-      addBox(0.018, 0.23, 0.46, -0.042, -0.03, -0.24, edgeSilverMat, root, 0.08, 0, -0.06);
-      // Glowing violet core slit & spinning prism focus core
-      addBox(0.024, 0.042, 0.56, 0.008, 0.025, -0.32, accentMat);
-      addBox(0.016, 0.16, 0.09, 0.048, -0.055, -0.44, champagneGoldMat, root, 0.22, 0, 0);
+      // Upper & lower swept emitter blades (2D profile in XZ/XY mapped along -Z via ry = PI/2)
+      const upperBladeShape = new THREE.Shape();
+      upperBladeShape.moveTo(0.06, 0.014);
+      upperBladeShape.lineTo(0.24, 0.056);
+      upperBladeShape.quadraticCurveTo(0.42, 0.072, 0.56, 0.022);
+      upperBladeShape.lineTo(0.48, 0.012);
+      upperBladeShape.quadraticCurveTo(0.28, 0.032, 0.06, 0.008);
+      upperBladeShape.closePath();
 
-      // Forward three-pronged crystal-rail emitter crown at muzzle
-      addBox(0.022, 0.026, 0.24, -0.038, 0.028, -0.58, bodyMat);
-      addBox(0.022, 0.026, 0.24, 0.046, 0.028, -0.58, bodyMat);
-      addBox(0.018, 0.032, 0.22, 0.006, 0.062, -0.56, edgeSilverMat);
-      addBox(0.014, 0.016, 0.2, -0.038, 0.028, -0.6, accentMat);
-      addBox(0.014, 0.016, 0.2, 0.046, 0.028, -0.6, accentMat);
+      const upperBladeGeo = new THREE.ExtrudeGeometry(upperBladeShape, {
+        steps: 1,
+        depth: 0.01,
+        bevelEnabled: true,
+        bevelThickness: 0.004,
+        bevelSize: 0.0025,
+        bevelSegments: 2,
+      });
+      upperBladeGeo.translate(0, 0, -0.005);
+      geometries.push(upperBladeGeo);
 
-      // Crystalline amethyst butterfly-wing prism fins flared along the outer armor
-      addBox(0.009, 0.11, 0.19, 0.108, 0.045, -0.18, crystalVioletMat, root, 0.28, 0.34, -0.42);
-      addBox(0.009, 0.085, 0.15, 0.125, -0.04, -0.14, crystalVioletMat, root, -0.18, 0.28, -0.55);
+      const lowerBladeShape = new THREE.Shape();
+      lowerBladeShape.moveTo(0.06, -0.014);
+      lowerBladeShape.lineTo(0.22, -0.052);
+      lowerBladeShape.quadraticCurveTo(0.39, -0.064, 0.52, -0.02);
+      lowerBladeShape.lineTo(0.44, -0.011);
+      lowerBladeShape.quadraticCurveTo(0.27, -0.028, 0.06, -0.008);
+      lowerBladeShape.closePath();
 
-      // Spinning arcane ring around emitter core
-      const springRing = new THREE.Group();
-      springRing.position.set(0.006, 0.028, -0.52);
-      addBox(0.082, 0.011, 0.014, 0, 0.036, 0, champagneGoldMat, springRing);
-      addBox(0.082, 0.011, 0.014, 0, -0.036, 0, champagneGoldMat, springRing);
-      addBox(0.011, 0.082, 0.014, 0.036, 0, 0, accentMat, springRing);
-      addBox(0.011, 0.082, 0.014, -0.036, 0, 0, accentMat, springRing);
-      root.add(springRing);
-      spinner = springRing;
+      const lowerBladeGeo = new THREE.ExtrudeGeometry(lowerBladeShape, {
+        steps: 1,
+        depth: 0.01,
+        bevelEnabled: true,
+        bevelThickness: 0.004,
+        bevelSize: 0.0025,
+        bevelSegments: 2,
+      });
+      lowerBladeGeo.translate(0, 0, -0.005);
+      geometries.push(lowerBladeGeo);
 
-      // Exposed inner-left violet plasma core channels & gold chevron accent visible in 1P view
-      addBox(0.012, 0.022, 0.48, 0.018, 0.145, -0.24, accentMat, root, 0.04, 0, -0.06);
-      addBox(0.012, 0.018, 0.44, 0.082, 0.175, -0.25, crystalVioletMat, root, 0.05, -0.04, -0.1);
-      addBox(0.014, 0.14, 0.04, 0.058, 0.015, -0.28, champagneGoldMat, root, 0.08, 0, 0.06);
-      addBox(0.012, 0.12, 0.36, -0.048, -0.01, -0.26, accentMat, root, 0.08, 0, -0.06);
+      // Lateral wing-blade fins flanking the firing mouth
+      const sideBladeShape = new THREE.Shape();
+      sideBladeShape.moveTo(0.12, 0);
+      sideBladeShape.lineTo(0.28, 0.038);
+      sideBladeShape.lineTo(0.48, 0.012);
+      sideBladeShape.lineTo(0.36, -0.004);
+      sideBladeShape.lineTo(0.12, -0.008);
+      sideBladeShape.closePath();
 
-      // Ergonomic grip tucked neatly beneath forearm chassis
-      addBox(0.046, 0.11, 0.056, 0, -0.135, 0.03, gripMat, root, 0.24);
-      muzzlePoint.position.set(0.006, 0.028, -0.74);
+      const sideBladeGeo = new THREE.ExtrudeGeometry(sideBladeShape, {
+        steps: 1,
+        depth: 0.006,
+        bevelEnabled: true,
+        bevelThickness: 0.0025,
+        bevelSize: 0.0018,
+        bevelSegments: 1,
+      });
+      sideBladeGeo.translate(0, 0, -0.003);
+      geometries.push(sideBladeGeo);
+
+      const cuffClampGeo = new THREE.TorusGeometry(0.046, 0.0055, 8, 20);
+      geometries.push(cuffClampGeo);
+
+      const buildProtoArmGauntlet = (side: 1 | -1) => {
+        const arm = new THREE.Group();
+        // Right arm sits at x = 0; Left arm sits at x = -0.54 (matches FPSEngine leftGun/rightGun stance)
+        arm.position.set(side === 1 ? 0 : -0.54, 0.04, -0.02);
+
+        const pivot = new THREE.Group();
+        pivot.rotation.set(0, side * 0.045, side * -0.04);
+        arm.add(pivot);
+
+        // 1. Forearm sleeve & gauntlet cuff strapped onto the player's arm
+        addCyl(0.042, 0.046, 0.34, 12, 0, -0.018, 0.06, gripMat, pivot);
+        // Champagne-gold forearm mounting clamps wrapping the arm sleeve
+        for (const cz of [0.16, 0.03, -0.09]) {
+          const clamp = new THREE.Mesh(cuffClampGeo, champagneGoldMat);
+          clamp.position.set(0, -0.018, cz);
+          clamp.scale.set(1.06, 0.92, 1);
+          pivot.add(clamp);
+        }
+
+        // Pearl-white beveled gauntlet armor shell hugging upper & outer forearm
+        addBox(0.092, 0.042, 0.36, 0, 0.024, -0.02, bodyMat, pivot);
+        addBox(0.022, 0.072, 0.34, side * 0.048, -0.004, -0.01, bodyMat, pivot, 0, 0, side * -0.14);
+        addBox(0.018, 0.064, 0.32, -side * 0.046, -0.004, -0.01, edgeSilverMat, pivot, 0, 0, side * 0.14);
+        // Inner wrist palm brace
+        addBox(0.036, 0.044, 0.068, 0, -0.068, 0.02, gripMat, pivot, 0.25);
+
+        // Upper-outer shoulder linkage rail strut (signature white & champagne-gold arm rig)
+        addBox(0.032, 0.03, 0.34, side * 0.056, 0.076, -0.04, bodyMat, pivot, 0.06, side * -0.04, side * -0.14);
+        addBox(0.022, 0.068, 0.045, side * 0.05, 0.036, 0.09, champagneGoldMat, pivot, 0.18, 0, side * -0.12);
+        addCyl(0.01, 0.011, 0.3, 10, side * 0.056, 0.076, -0.06, accentMat, pivot, Math.PI / 2);
+
+        // Crystalline amethyst butterfly-wing prism fins flared along outer forearm armor
+        addBox(0.008, 0.088, 0.16, side * 0.082, 0.032, -0.05, crystalVioletMat, pivot, 0.24, side * 0.32, side * -0.44);
+        addBox(0.008, 0.068, 0.13, side * 0.094, -0.028, 0.0, crystalVioletMat, pivot, -0.16, side * 0.26, side * -0.56);
+
+        // 2. Bladed Firing Section (upper & lower curved razor blades + twin side wing blades)
+        // Upper swept main blade jaw (silver edge + pearl spine + violet plasma vein)
+        const uBlade = new THREE.Mesh(upperBladeGeo, edgeSilverMat);
+        uBlade.rotation.y = Math.PI / 2;
+        uBlade.position.set(0, 0.018, -0.16);
+        pivot.add(uBlade);
+        addBox(0.015, 0.016, 0.34, 0, 0.056, -0.42, bodyMat, pivot, -0.06);
+        addBox(0.013, 0.008, 0.44, 0, 0.038, -0.44, accentMat, pivot, -0.04);
+
+        // Lower opposing swept blade jaw
+        const lBlade = new THREE.Mesh(lowerBladeGeo, edgeSilverMat);
+        lBlade.rotation.y = Math.PI / 2;
+        lBlade.position.set(0, -0.002, -0.16);
+        pivot.add(lBlade);
+        addBox(0.015, 0.014, 0.3, 0, -0.044, -0.4, bodyMat, pivot, 0.05);
+        addBox(0.013, 0.008, 0.4, 0, -0.028, -0.42, accentMat, pivot, 0.04);
+
+        // Left & right lateral razor fin-blades flanking the plasma slit
+        const rSideBlade = new THREE.Mesh(sideBladeGeo, edgeSilverMat);
+        rSideBlade.rotation.y = Math.PI / 2;
+        rSideBlade.rotation.z = -Math.PI / 2;
+        rSideBlade.position.set(0.024, 0.014, -0.16);
+        pivot.add(rSideBlade);
+
+        const lSideBlade = new THREE.Mesh(sideBladeGeo, edgeSilverMat);
+        lSideBlade.rotation.y = Math.PI / 2;
+        lSideBlade.rotation.z = Math.PI / 2;
+        lSideBlade.position.set(-0.024, 0.014, -0.16);
+        pivot.add(lSideBlade);
+
+        // Exposed central glowing violet crystal core & emitter channel between the blades
+        addBox(0.018, 0.018, 0.44, 0, 0.012, -0.42, accentMat, pivot);
+        addCyl(0.012, 0.005, 0.14, 8, 0, 0.012, -0.64, crystalVioletMat, pivot);
+        addBox(0.042, 0.026, 0.06, 0, 0.012, -0.24, champagneGoldMat, pivot);
+
+        // Spinning arcane prism ring encircling the blade emitter core
+        const ring = new THREE.Group();
+        ring.position.set(0, 0.012, -0.44);
+        addBox(0.068, 0.008, 0.012, 0, 0.03, 0, champagneGoldMat, ring);
+        addBox(0.068, 0.008, 0.012, 0, -0.03, 0, champagneGoldMat, ring);
+        addBox(0.008, 0.068, 0.012, 0.03, 0, 0, accentMat, ring);
+        addBox(0.008, 0.068, 0.012, -0.03, 0, 0, accentMat, ring);
+        pivot.add(ring);
+        if (side === 1) spinner = ring;
+        else spinnerLeft = ring;
+
+        const mp = side === 1 ? muzzlePoint : muzzlePointLeft!;
+        mp.position.set(0, 0.014, -0.74);
+        pivot.add(mp);
+
+        root.add(arm);
+        return arm;
+      };
+
+      rightGun = buildProtoArmGauntlet(1);
+      leftGun = buildProtoArmGauntlet(-1);
       break;
     }
 
@@ -1249,11 +1524,13 @@ export function buildWeaponViewModel(
     accentMat,
     champagneGoldMat,
     crystalVioletMat,
+    crystalPinkMat,
     lanternGlassMat,
   ];
   const baseOpacityMap = new Map<THREE.Material, number>([
     [lanternGlassMat, 0.52],
     [crystalVioletMat, 0.78],
+    [crystalPinkMat, 0.8],
   ]);
   const setStealthOpacity = (opacity: number) => {
     const isTrans = opacity < 0.99;
@@ -1276,6 +1553,7 @@ export function buildWeaponViewModel(
     muzzlePointLeft,
     muzzleFlashLeft,
     spinner,
+    spinnerLeft,
     leftBlade,
     rightBlade,
     leftGun,
@@ -1290,6 +1568,7 @@ export function buildWeaponViewModel(
       accentMat.dispose();
       champagneGoldMat.dispose();
       crystalVioletMat.dispose();
+      crystalPinkMat.dispose();
       lanternGlassMat.dispose();
       flashMat.dispose();
     },

@@ -14,6 +14,7 @@ export interface EnemyRig {
   hitRadius: number;
   height: number;
   setStealthOpacity: (opacity: number) => void;
+  setWeaponVisual: (archetype: string) => void;
   dispose: () => void;
 }
 
@@ -228,13 +229,150 @@ export function buildEnemyRig(
     }
   }
 
-  // Mounted Arm Cannon
+  // Mounted Arm Cannon (default)
   const gunGeo = new THREE.CylinderGeometry(0.085 * scale, 0.11 * scale, (isSniper ? 0.95 : 0.65) * scale, 8);
   geometries.push(gunGeo);
   const gun = new THREE.Mesh(gunGeo, gunMat);
   gun.rotation.x = Math.PI / 2;
   gun.position.set(torsoW * 0.62, torsoY, 0.34 * scale);
   root.add(gun);
+
+  // Dual Arm-Mounted Bladed Gauntlets (for Prototype Spring)
+  const protoSpringGroup = new THREE.Group();
+  protoSpringGroup.visible = false;
+  const protoWhiteMat = new THREE.MeshStandardMaterial({
+    color: 0xe2e8f0,
+    roughness: 0.34,
+    metalness: 0.78,
+  });
+  const protoGoldMat = new THREE.MeshStandardMaterial({
+    color: 0xd6b87c,
+    roughness: 0.24,
+    metalness: 0.88,
+  });
+  const protoBladeMat = new THREE.MeshStandardMaterial({
+    color: 0xcbd5e1,
+    roughness: 0.18,
+    metalness: 0.94,
+  });
+  const protoVioletMat = new THREE.MeshStandardMaterial({
+    color: 0xa855f7,
+    emissive: 0xa855f7,
+    emissiveIntensity: 1.55,
+    roughness: 0.2,
+    metalness: 0.5,
+  });
+  materials.push(protoWhiteMat, protoGoldMat, protoBladeMat, protoVioletMat);
+
+  const cuffGeo = new THREE.BoxGeometry(0.24 * scale, 0.2 * scale, 0.44 * scale);
+  const clampGeo = new THREE.BoxGeometry(0.26 * scale, 0.22 * scale, 0.08 * scale);
+  const bladeJawGeo = new THREE.BoxGeometry(0.05 * scale, 0.09 * scale, 0.54 * scale);
+  const bladeEdgeGeo = new THREE.BoxGeometry(0.036 * scale, 0.032 * scale, 0.58 * scale);
+  const finGeo = new THREE.BoxGeometry(0.04 * scale, 0.2 * scale, 0.24 * scale);
+  geometries.push(cuffGeo, clampGeo, bladeJawGeo, bladeEdgeGeo, finGeo);
+
+  for (const side of [-1, 1] as const) {
+    const armX = side * torsoW * 0.64;
+    const armRig = new THREE.Group();
+    armRig.position.set(armX, torsoY - 0.02 * scale, 0.22 * scale);
+
+    const cuff = new THREE.Mesh(cuffGeo, protoWhiteMat);
+    armRig.add(cuff);
+    const clamp = new THREE.Mesh(clampGeo, protoGoldMat);
+    clamp.position.set(0, 0, -0.08 * scale);
+    armRig.add(clamp);
+
+    const upperBlade = new THREE.Mesh(bladeJawGeo, protoBladeMat);
+    upperBlade.position.set(0, 0.08 * scale, 0.44 * scale);
+    upperBlade.rotation.x = 0.08;
+    armRig.add(upperBlade);
+
+    const lowerBlade = new THREE.Mesh(bladeJawGeo, protoBladeMat);
+    lowerBlade.position.set(0, -0.07 * scale, 0.42 * scale);
+    lowerBlade.rotation.x = -0.08;
+    armRig.add(lowerBlade);
+
+    const violetCore = new THREE.Mesh(bladeEdgeGeo, protoVioletMat);
+    violetCore.position.set(0, 0.005 * scale, 0.46 * scale);
+    armRig.add(violetCore);
+
+    const wingFin = new THREE.Mesh(finGeo, protoVioletMat);
+    wingFin.position.set(side * 0.14 * scale, 0.06 * scale, 0.02 * scale);
+    wingFin.rotation.z = side * -0.4;
+    armRig.add(wingFin);
+
+    protoSpringGroup.add(armRig);
+  }
+  root.add(protoSpringGroup);
+
+  // Silver & Pink Prototype Sniper Rifle (for Prototype DLXXXVI)
+  const protoDlxxxviGroup = new THREE.Group();
+  protoDlxxxviGroup.visible = false;
+  const protoPinkMat = new THREE.MeshStandardMaterial({
+    color: 0xf472b6,
+    emissive: 0xf472b6,
+    emissiveIntensity: 1.55,
+    roughness: 0.2,
+    metalness: 0.5,
+  });
+  materials.push(protoPinkMat);
+
+  const dlBodyGeo = new THREE.BoxGeometry(0.18 * scale, 0.22 * scale, 0.72 * scale);
+  const dlRailGeo = new THREE.BoxGeometry(0.06 * scale, 0.08 * scale, 0.92 * scale);
+  const dlCoreGeo = new THREE.BoxGeometry(0.05 * scale, 0.06 * scale, 0.88 * scale);
+  const dlScopeGeo = new THREE.CylinderGeometry(0.055 * scale, 0.055 * scale, 0.36 * scale, 8);
+  const dlFinGeo = new THREE.BoxGeometry(0.04 * scale, 0.16 * scale, 0.28 * scale);
+  geometries.push(dlBodyGeo, dlRailGeo, dlCoreGeo, dlScopeGeo, dlFinGeo);
+
+  const dlAnchor = new THREE.Group();
+  dlAnchor.position.set(torsoW * 0.62, torsoY, 0.38 * scale);
+  const dlBody = new THREE.Mesh(dlBodyGeo, protoWhiteMat);
+  dlAnchor.add(dlBody);
+  const dlRailL = new THREE.Mesh(dlRailGeo, protoBladeMat);
+  dlRailL.position.set(-0.05 * scale, 0.04 * scale, 0.48 * scale);
+  const dlRailR = new THREE.Mesh(dlRailGeo, protoBladeMat);
+  dlRailR.position.set(0.05 * scale, 0.04 * scale, 0.48 * scale);
+  const dlCore = new THREE.Mesh(dlCoreGeo, protoPinkMat);
+  dlCore.position.set(0, 0.04 * scale, 0.5 * scale);
+  const dlScope = new THREE.Mesh(dlScopeGeo, protoWhiteMat);
+  dlScope.rotation.x = Math.PI / 2;
+  dlScope.position.set(0, 0.16 * scale, 0.06 * scale);
+  const dlFin = new THREE.Mesh(dlFinGeo, protoPinkMat);
+  dlFin.position.set(0.1 * scale, 0.06 * scale, 0.02 * scale);
+  dlFin.rotation.z = -0.35;
+  dlAnchor.add(dlRailL, dlRailR, dlCore, dlScope, dlFin);
+  protoDlxxxviGroup.add(dlAnchor);
+  root.add(protoDlxxxviGroup);
+
+  // Silver & Pink Prototype Katana (for Prototype KQ:H4R_U)
+  const protoKqGroup = new THREE.Group();
+  protoKqGroup.visible = false;
+  const kqHiltGeo = new THREE.CylinderGeometry(0.04 * scale, 0.045 * scale, 0.34 * scale, 8);
+  const kqGuardGeo = new THREE.CylinderGeometry(0.11 * scale, 0.11 * scale, 0.03 * scale, 10);
+  const kqBladeGeo = new THREE.BoxGeometry(0.035 * scale, 0.095 * scale, 1.02 * scale);
+  const kqEdgeGeo = new THREE.BoxGeometry(0.044 * scale, 0.035 * scale, 0.96 * scale);
+  const kqTipGeo = new THREE.ConeGeometry(0.055 * scale, 0.14 * scale, 6);
+  geometries.push(kqHiltGeo, kqGuardGeo, kqBladeGeo, kqEdgeGeo, kqTipGeo);
+
+  const kqAnchor = new THREE.Group();
+  kqAnchor.position.set(torsoW * 0.62, torsoY - 0.02 * scale, 0.34 * scale);
+  kqAnchor.rotation.x = -0.35;
+  const kqHilt = new THREE.Mesh(kqHiltGeo, protoGoldMat);
+  kqHilt.rotation.x = Math.PI / 2;
+  kqHilt.position.set(0, 0, -0.05 * scale);
+  const kqGuard = new THREE.Mesh(kqGuardGeo, protoPinkMat);
+  kqGuard.rotation.x = Math.PI / 2;
+  kqGuard.position.set(0, 0, 0.12 * scale);
+  const kqBlade = new THREE.Mesh(kqBladeGeo, protoBladeMat);
+  kqBlade.position.set(0, 0.02 * scale, 0.64 * scale);
+  const kqEdge = new THREE.Mesh(kqEdgeGeo, protoPinkMat);
+  kqEdge.position.set(0, 0.02 * scale, 0.64 * scale);
+  const kqTip = new THREE.Mesh(kqTipGeo, protoPinkMat);
+  kqTip.rotation.x = Math.PI / 2;
+  kqTip.position.set(0, 0.02 * scale, 1.2 * scale);
+  kqAnchor.add(kqHilt, kqGuard, kqBlade, kqEdge, kqTip);
+  protoKqGroup.add(kqAnchor);
+  root.add(protoKqGroup);
 
   // Glowing chest core accent
   const coreGeo = new THREE.BoxGeometry(torsoW * 0.42, torsoH * 0.28, 0.08);
@@ -355,6 +493,16 @@ export function buildEnemyRig(
     }
   };
 
+  const setWeaponVisual = (archetype: string) => {
+    const isProtoSpring = archetype === 'prototype_spring';
+    const isProtoDlxxxvi = archetype === 'prototype_dlxxxvi';
+    const isProtoKq = archetype === 'prototype_kq_h4ru';
+    gun.visible = !isProtoSpring && !isProtoDlxxxvi && !isProtoKq;
+    protoSpringGroup.visible = isProtoSpring;
+    protoDlxxxviGroup.visible = isProtoDlxxxvi;
+    protoKqGroup.visible = isProtoKq;
+  };
+
   return {
     root,
     bodyMesh,
@@ -367,6 +515,7 @@ export function buildEnemyRig(
     hitRadius: 0.72 * scale,
     height: headY + headR,
     setStealthOpacity,
+    setWeaponVisual,
     dispose: () => {
       geometries.forEach((g) => g.dispose());
       materials.forEach((m) => m.dispose());

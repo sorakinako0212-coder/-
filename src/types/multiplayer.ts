@@ -147,6 +147,7 @@ export type MpClientMsg =
       armorLoadout: ArmorLoadoutMap;
       stealth: boolean;
       pseudoStealth?: boolean;
+      reloadStealth?: boolean;
       orbitShield: boolean;
       guarding?: boolean;
       loadoutIds?: string[];
@@ -251,6 +252,13 @@ export type MpServerMsg =
       type: 'match:you_killed';
       respawnTimer: number;
       killerName: string;
+      isDlxxxviRevive?: boolean;
+      reviveCooldown?: number;
+    }
+  | {
+      type: 'match:soft_blind';
+      duration: number;
+      victimName: string;
     }
   | {
       type: 'match:you_respawn';
@@ -262,6 +270,8 @@ export type MpServerMsg =
       maxHp: number;
       shield: number;
       maxShield: number;
+      isDlxxxviRevive?: boolean;
+      reviveCooldown?: number;
     }
   | {
       type: 'match:guard_blocked';

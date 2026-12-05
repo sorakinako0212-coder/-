@@ -138,6 +138,22 @@ export const HUD: React.FC<HUDProps> = ({
           </>
         );
       })()}
+      {(hud.softBlindTimer ?? 0) > 0.02 && (
+        <>
+          <div
+            className="fixed inset-0 z-14 pointer-events-none transition-opacity duration-150"
+            style={{
+              opacity: Math.min(1, (hud.softBlindTimer ?? 0) / 0.5),
+              background:
+                'radial-gradient(circle at center, rgba(244, 114, 182, 0.32) 0%, rgba(236, 72, 153, 0.52) 52%, rgba(131, 24, 67, 0.68) 100%)',
+              backdropFilter: 'blur(2.2px) saturate(1.3)',
+            }}
+          />
+          <div className="fixed top-20 left-1/2 -translate-x-1/2 z-20 px-3 py-1 rounded-lg bg-[#240a1a]/90 border border-pink-400/80 text-pink-200 text-xs font-mono-num font-bold tracking-wide shadow-lg pointer-events-none whitespace-nowrap">
+            薄桃視界妨害 · 視認性低下 · {(hud.softBlindTimer ?? 0).toFixed(1)}s
+          </div>
+        </>
+      )}
       {hud.stealthTimer > 0.02 && (
         <>
           <div
@@ -156,11 +172,11 @@ export const HUD: React.FC<HUDProps> = ({
           <div
             className="fixed inset-0 pointer-events-none transition-opacity duration-150"
             style={{
-              boxShadow: 'inset 0 0 105px rgba(168, 85, 247, 0.32), inset 0 0 42px rgba(9, 9, 15, 0.65)',
+              boxShadow: 'inset 0 0 105px rgba(168, 85, 247, 0.34), inset 0 0 42px rgba(9, 9, 15, 0.72)',
             }}
           />
           <div className="fixed top-14 [@media(max-height:520px)]:top-12 left-1/2 -translate-x-1/2 z-20 px-3 py-1 rounded-lg bg-[#0f091d]/92 border border-purple-400/75 text-purple-200 text-xs font-mono-num font-bold tracking-wide shadow-lg pointer-events-none whitespace-nowrap">
-            疑似透明化 · リロード中
+            STEALTH 完全透明化 · リロード中
           </div>
         </>
       )}
@@ -169,6 +185,10 @@ export const HUD: React.FC<HUDProps> = ({
         hud.overdriveTimer > 0.05 ||
         hud.sakuraStatusResistActive ||
         hud.crowKillSetEquipped ||
+        hud.prototypeSetEquipped ||
+        hud.dlxxxviEquipped ||
+        (hud.dlxxxviReviveCooldown ?? 0) > 0.05 ||
+        (hud.softBlindTimer ?? 0) > 0.05 ||
         (hud.sensDownTimer ?? 0) > 0.05 ||
         (hud.weakenedTimer ?? 0) > 0.05 ||
         (hud.electrifiedActiveTimer ?? 0) > 0.05 ||
@@ -182,6 +202,11 @@ export const HUD: React.FC<HUDProps> = ({
               セット効果：状態異常70%軽減
             </div>
           )}
+          {hud.prototypeSetEquipped && (
+            <div className="px-2.5 py-0.5 rounded-lg bg-[#240c1d]/94 border border-pink-400/80 text-pink-100 text-[11px] font-mono-num font-bold shadow-[0_0_12px_rgba(244,114,182,0.35)] whitespace-nowrap">
+              プロトタイプ共鳴 · 攻撃時HP大回復 / 被撃破時敵視界妨害
+            </div>
+          )}
           {(hud.crowKillBuffTimer ?? 0) > 0.05 ? (
             <div className="px-2.5 py-0.5 rounded-lg bg-[#140e24]/95 border-2 border-violet-400 text-violet-100 text-[11px] font-mono-num font-bold shadow-[0_0_14px_rgba(167,139,250,0.45)] whitespace-nowrap">
               黒鴉王手 · 速度+30% / 被ダメ30%軽減 · {(hud.crowKillBuffTimer ?? 0).toFixed(1)}s
@@ -191,6 +216,22 @@ export const HUD: React.FC<HUDProps> = ({
               黒鴉王手 · キル時10s強化待機
             </div>
           ) : null}
+          {hud.dlxxxviEquipped && (
+            (hud.dlxxxviReviveCooldown ?? 0) > 0.05 ? (
+              <div className="px-2.5 py-0.5 rounded-lg bg-[#160e18]/92 border border-slate-500/75 text-slate-300 text-[11px] font-mono-num font-semibold shadow-md whitespace-nowrap">
+                DLXXXVI 自己蘇生 CT · {(hud.dlxxxviReviveCooldown ?? 0).toFixed(1)}s
+              </div>
+            ) : (
+              <div className="px-2.5 py-0.5 rounded-lg bg-[#240d1d]/95 border border-pink-400/85 text-pink-200 text-[11px] font-mono-num font-bold shadow-[0_0_12px_rgba(244,114,182,0.38)] whitespace-nowrap">
+                DLXXXVI 自己蘇生 待機中 (3s復活 / CT44s)
+              </div>
+            )
+          )}
+          {(hud.softBlindTimer ?? 0) > 0.05 && (
+            <div className="px-2.5 py-0.5 rounded-lg bg-[#240a1a]/94 border border-pink-400/80 text-pink-200 text-[11px] font-mono-num font-bold shadow-md whitespace-nowrap">
+              薄桃視界妨害 · {(hud.softBlindTimer ?? 0).toFixed(1)}s
+            </div>
+          )}
           {(hud.electrifiedActiveTimer ?? 0) > 0.05 && (
             <div className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#1c0609]/95 border-2 border-red-500 text-red-200 text-xs font-mono-num font-bold shadow-[0_0_16px_rgba(220,38,38,0.45)] whitespace-nowrap">
               <Zap className="w-3.5 h-3.5 text-red-400 shrink-0" />
@@ -255,15 +296,26 @@ export const HUD: React.FC<HUDProps> = ({
         </div>
       )}
 
-      {/* Respawn Overlay in Team 5v5 / FFA */}
+      {/* Respawn / DLXXXVI Self-Revive Overlay */}
       {hud.respawnTimer > 0 && (
         <div className="fixed inset-0 z-25 flex items-center justify-center bg-[#05080f]/60 pointer-events-none">
-          <div className="px-6 py-4 rounded-xl bg-[#0d1422]/95 border border-rose-500/60 text-center shadow-2xl">
-            <div className="text-xs font-bold text-rose-400 tracking-wider">撃破されました</div>
-            <div className="text-2xl font-display font-bold font-mono-num text-white mt-1">
-              リスポーンまで {hud.respawnTimer.toFixed(1)}s
+          {hud.dlxxxviRevivePending ? (
+            <div className="px-6 py-4 rounded-xl bg-[#160b18]/95 border-2 border-pink-400/85 text-center shadow-[0_0_28px_rgba(244,114,182,0.45)]">
+              <div className="text-xs font-bold text-pink-300 tracking-wider">
+                プロトタイプ・DLXXXVI 自己蘇生発動（相手への得点無効）
+              </div>
+              <div className="text-2xl font-display font-bold font-mono-num text-white mt-1">
+                その場に復活まで {hud.respawnTimer.toFixed(1)}s
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className="px-6 py-4 rounded-xl bg-[#0d1422]/95 border border-rose-500/60 text-center shadow-2xl">
+              <div className="text-xs font-bold text-rose-400 tracking-wider">撃破されました</div>
+              <div className="text-2xl font-display font-bold font-mono-num text-white mt-1">
+                リスポーンまで {hud.respawnTimer.toFixed(1)}s
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -275,32 +327,54 @@ export const HUD: React.FC<HUDProps> = ({
             style={{
               background: isNaginataSniper
                 ? 'radial-gradient(circle at center, transparent 26%, rgba(16, 4, 28, 0.96) 39%)'
+                : activeWeapon.archetype === 'prototype_dlxxxvi'
+                ? 'radial-gradient(circle at center, transparent 26%, rgba(22, 7, 18, 0.96) 39%)'
                 : 'radial-gradient(circle at center, transparent 26%, rgba(4, 7, 14, 0.96) 39%)',
             }}
           >
             <div
               className={`relative w-[52vmin] h-[52vmin] rounded-full border-2 flex items-center justify-center ${
-                isNaginataSniper ? 'border-purple-400/60' : 'border-sky-400/50'
+                isNaginataSniper
+                  ? 'border-purple-400/60'
+                  : activeWeapon.archetype === 'prototype_dlxxxvi'
+                  ? 'border-pink-400/65'
+                  : 'border-sky-400/50'
               }`}
             >
               <div
                 className={`absolute inset-x-0 h-[1px] ${
-                  isNaginataSniper ? 'bg-purple-400/50' : 'bg-sky-400/45'
+                  isNaginataSniper
+                    ? 'bg-purple-400/50'
+                    : activeWeapon.archetype === 'prototype_dlxxxvi'
+                    ? 'bg-pink-400/50'
+                    : 'bg-sky-400/45'
                 }`}
               />
               <div
                 className={`absolute inset-y-0 w-[1px] ${
-                  isNaginataSniper ? 'bg-purple-400/50' : 'bg-sky-400/45'
+                  isNaginataSniper
+                    ? 'bg-purple-400/50'
+                    : activeWeapon.archetype === 'prototype_dlxxxvi'
+                    ? 'bg-pink-400/50'
+                    : 'bg-sky-400/45'
                 }`}
               />
               <div
                 className={`w-2.5 h-2.5 rounded-full border ${
-                  isNaginataSniper ? 'border-fuchsia-300' : 'border-amber-400'
+                  isNaginataSniper
+                    ? 'border-fuchsia-300'
+                    : activeWeapon.archetype === 'prototype_dlxxxvi'
+                    ? 'border-pink-300'
+                    : 'border-amber-400'
                 }`}
               />
               <div
                 className={`absolute bottom-6 text-[11px] font-mono-num tracking-widest ${
-                  isNaginataSniper ? 'text-purple-300/95' : 'text-sky-300/90'
+                  isNaginataSniper
+                    ? 'text-purple-300/95'
+                    : activeWeapon.archetype === 'prototype_dlxxxvi'
+                    ? 'text-pink-200/95'
+                    : 'text-sky-300/90'
                 }`}
               >
                 {activeWeapon.name} · {RANK_STYLES[activeWeapon.rank].label}
@@ -377,7 +451,7 @@ export const HUD: React.FC<HUDProps> = ({
           <div
             className={`text-[11px] font-mono-num font-bold tracking-wider bg-[#090d14]/88 px-2.5 py-0.5 rounded border shadow-lg ${
               activeWeapon.special === 'prototype_spring'
-                ? hud.weaponChargeRatio >= 0.4
+                ? hud.weaponChargeRatio >= 0.35
                   ? 'text-fuchsia-200 border-purple-400/80'
                   : 'text-purple-300 border-purple-500/50'
                 : activeWeapon.special === 'dual_crow_charge'
@@ -386,9 +460,9 @@ export const HUD: React.FC<HUDProps> = ({
             }`}
           >
             {activeWeapon.special === 'prototype_spring'
-              ? hud.weaponChargeRatio >= 0.4
-                ? '極太3又レーザー発射準備 OK!'
-                : '追尾紫弾 (長押しで3又レーザー)'
+              ? hud.weaponChargeRatio >= 0.35
+                ? '極太3又レーザー持続射出中！'
+                : '追尾紫弾 (長押しで3又レーザー持続射出)'
               : activeWeapon.special === 'dual_crow_charge'
               ? '宵闇チャージ突進'
               : 'チャージ突進'}{' '}

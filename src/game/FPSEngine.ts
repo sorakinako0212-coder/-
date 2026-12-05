@@ -93,6 +93,7 @@ interface EnemyEntity {
   bleedOwnerTeam: number;
   stunTimer: number;
   blindTimer: number;
+  softBlindTimer: number;
   noJumpTimer: number;
   sensDownTimer: number;
   atkWeakTimer: number;
@@ -345,6 +346,12 @@ export class FPSEngine {
   private hitstopTimer = 0;
   private weaponChargeTime = 0;
   private wasFiringHeld = false;
+  private protoLaserActive = false;
+  private protoLaserTickTimer = 0;
+  private protoLaserAmmoTicks = 0;
+  private protoLaserFxThrottle = 0;
+  private protoLaserSoundThrottle = 0;
+  private protoBeamMeshes: { outer: THREE.Mesh; inner: THREE.Mesh }[] = [];
   private playerStealthTimer = 0;
   private playerBlindTimer = 0;
   private playerSlowTimer = 0;
@@ -372,6 +379,19 @@ export class FPSEngine {
   private crowDashDir = new THREE.Vector3();
   private crowDashPulseTimer = 0;
   private crowDashDamageMult = 1;
+  private dlxxxviReviveCooldown = 0;
+  private dlxxxviRevivePending = false;
+  private playerSoftBlindTimer = 0;
+  private prototypeSetHealCooldown = 0;
+  private grappleTimer = 0;
+  private grappleExtendTimer = 0;
+  private grappleExtendDuration = 0.14;
+  private grappleTargetPos = new THREE.Vector3();
+  private grappleTargetEnemy: EnemyEntity | null = null;
+  private grappleSpeed = 42;
+  private grappleIsEnemyRush = false;
+  private grappleBeamRefresh = 0;
+  private grappleStallTimer = 0;
 
   // Combat & match state
   private activeGameMode: GameMode = 'wave';
@@ -723,7 +743,14 @@ export class FPSEngine {
     if (!this.getWeaponSetBonuses().crowMomentum) {
       this.crowSetBuffTimer = 0;
     }
+    if (this.isMultiplayer) {
+      this.sendMpPlayerState();
+    }
     this.pushHudSnapshot();
+  }
+
+  private isDlxxxviEquipped(): boolean {
+    return this.loadout[6] === 'prototype_dlxxxvi';
   }
 
   private getWeaponSetBonuses(): WeaponSetBonusState {
@@ -841,8 +868,16 @@ export class FPSEngine {
     this.crowDashPulseTimer = 0;
     this.weaponChargeTime = 0;
     this.wasFiringHeld = false;
+    this.stopContinuousPrototypeLaser();
     this.playerBurnTimer = 0;
     this.playerBurnTick = 0;
+    this.dlxxxviReviveCooldown = 0;
+    this.dlxxxviRevivePending = false;
+    this.playerSoftBlindTimer = 0;
+    this.prototypeSetHealCooldown = 0;
+    this.grappleTimer = 0;
+    this.grappleExtendTimer = 0;
+    this.grappleTargetEnemy = null;
     this.wave = 1;
     this.matchTimeRemaining = 180;
     this.playerRespawnTimer = 0;
@@ -881,6 +916,10 @@ export class FPSEngine {
     this.touchFireActive = false;
     this.weaponChargeTime = 0;
     this.wasFiringHeld = false;
+    this.grappleTimer = 0;
+    this.grappleExtendTimer = 0;
+    this.grappleTargetEnemy = null;
+    this.stopContinuousPrototypeLaser();
     this.isScoped = false;
     this.setPhase('armory');
   }
@@ -898,12 +937,19 @@ export class FPSEngine {
     this.touchFireActive = false;
     this.weaponChargeTime = 0;
     this.wasFiringHeld = false;
+    this.grappleTimer = 0;
+    this.grappleExtendTimer = 0;
+    this.grappleTargetEnemy = null;
+    this.stopContinuousPrototypeLaser();
     this.isScoped = false;
     this.setPhase('paused');
   }
 
   public setPhase(phase: GamePhase) {
     this.phase = phase;
+    if (phase !== 'playing') {
+      this.stopContinuousPrototypeLaser();
+    }
     const vm = this.viewModels[this.activeSlot];
     if (vm) {
       const aw = this.getActiveWeapon();
@@ -959,13 +1005,14 @@ export class FPSEngine {
 
   private getAimFrictionScale(): number {
     const activeW = this.getActiveWeapon();
-    const isCheckmate = activeW.special === 'checkmate';
+    const isStrongSniperAssist =
+      activeW.special === 'checkmate' || activeW.special === 'prototype_dlxxxvi';
     const isSakuraAssist =
       activeW.archetype === 'kurozakura_saisei' || activeW.archetype === 'kakuzakura_hakai';
     const isCrowNightmare = activeW.special === 'atk_weaken_33';
-    const hasBuiltinAssist = isCheckmate || isCrowNightmare || isSakuraAssist;
+    const hasBuiltinAssist = isStrongSniperAssist || isCrowNightmare || isSakuraAssist;
     if ((!this.settings.aimAssist && !hasBuiltinAssist) || this.assistCloseness <= 0.001) return 1.0;
-    const strength = isCheckmate
+    const strength = isStrongSniperAssist
       ? Math.max(1.0, this.settings.aimAssistStrength * 1.3)
       : isCrowNightmare
       ? Math.max(0.95, this.settings.aimAssistStrength * 1.25)
@@ -1115,6 +1162,7 @@ export class FPSEngine {
       (t.mesh.material as THREE.Material).dispose();
     }
     this.tracers = [];
+    this.stopContinuousPrototypeLaser();
 
     for (const s of this.shockwaves) {
       this.scene.remove(s.mesh);
@@ -1139,6 +1187,7 @@ export class FPSEngine {
     this.purpleAuras = [];
     this.pendingCrimsonChains = [];
     this.playerBlindTimer = 0;
+    this.playerSoftBlindTimer = 0;
     this.playerSlowTimer = 0;
     this.playerBleedTimer = 0;
     this.playerBleedTick = 0;
@@ -1147,6 +1196,9 @@ export class FPSEngine {
     this.playerWeakTimer = 0;
     this.playerWeakMult = 1;
     this.crowSetBuffTimer = 0;
+    this.grappleTimer = 0;
+    this.grappleExtendTimer = 0;
+    this.grappleTargetEnemy = null;
     this.clearPlayerElectrified();
 
     for (const t of this.turrets) {
@@ -1328,6 +1380,7 @@ export class FPSEngine {
 
     const weapon = this.pickRandomBotWeapon();
     rig.gunMat.emissive.set(weapon.accentColor);
+    rig.setWeaponVisual(weapon.archetype);
 
     let maxHp = 120;
     if (this.settings.botHpMatch || mode !== 'wave') {
@@ -1380,6 +1433,7 @@ export class FPSEngine {
       bleedOwnerTeam: 1,
       stunTimer: 0,
       blindTimer: 0,
+      softBlindTimer: 0,
       noJumpTimer: 0,
       sensDownTimer: 0,
       atkWeakTimer: 0,
@@ -1417,6 +1471,10 @@ export class FPSEngine {
     this.isScoped = false;
     this.weaponChargeTime = 0;
     this.wasFiringHeld = false;
+    this.grappleTimer = 0;
+    this.grappleExtendTimer = 0;
+    this.grappleTargetEnemy = null;
+    this.stopContinuousPrototypeLaser();
     this.recoilOffset = 0.08;
     const next = this.viewModels[slot];
     if (next && this.phase === 'playing') {
@@ -1431,6 +1489,8 @@ export class FPSEngine {
     if (w.magSize === 0) return;
     const st = this.slotStates[this.activeSlot];
     if (st.reloading || st.ammo >= st.maxAmmo) return;
+    this.stopContinuousPrototypeLaser();
+    this.weaponChargeTime = 0;
     st.reloading = true;
     st.reloadProgress = 0;
     this.isScoped = false;
@@ -1530,6 +1590,7 @@ export class FPSEngine {
     const isWindInfinite = w.special === 'wind_infinite_slash';
     const isCrimsonLightning = w.special === 'crimson_lightning';
     const isNaginata = w.special === 'naginata_curse';
+    const isProtoKq = w.special === 'prototype_kq_h4ru';
     const is360 = is360Override || w.special === 'dual_crow_charge';
     const meleeReach = isWindInfinite
       ? 6.4
@@ -1537,6 +1598,8 @@ export class FPSEngine {
       ? 5.6
       : isNaginata
       ? 7.5
+      : isProtoKq
+      ? 4.6
       : w.range;
     let hitCount = 0;
 
@@ -1552,7 +1615,7 @@ export class FPSEngine {
     const hitCenterDist = Math.min(meleeReach * 0.55, Math.max(0.3, forwardWallDist - 0.15));
     const hitCenter = new THREE.Vector3().copy(eyePos).addScaledVector(camForward, hitCenterDist);
 
-    const minDot = isWindInfinite ? 0.12 : isNaginata ? 0.36 : isRank5Melee ? 0.68 : 0.72;
+    const minDot = isWindInfinite ? 0.12 : isNaginata ? 0.36 : isProtoKq ? 0.55 : isRank5Melee ? 0.68 : 0.72;
     const weakMult = this.playerWeakTimer > 0 ? this.playerWeakMult : 1.0;
     const meleeDirectHits = new Set<number>();
 
@@ -2014,6 +2077,212 @@ export class FPSEngine {
       return;
     }
 
+    if (isProtoKq) {
+      const muzzleWorld = new THREE.Vector3();
+      this.getMuzzleWorldPos(muzzleWorld);
+      const pinkColor = new THREE.Color(w.accentColor);
+      const silverColor = new THREE.Color(0xe2e8f0);
+      const odMult = this.overdriveTimer > 0 ? 1.35 : 1.0;
+
+      const hitMeshes: THREE.Object3D[] = [];
+      for (const e of this.enemies) {
+        if (e.isDead || e.invulnTimer > 0 || !this.isHostile(0, 1, e.id, e.team)) continue;
+        e.rig.headMesh.userData.enemyRef = e;
+        e.rig.bodyMesh.userData.enemyRef = e;
+        hitMeshes.push(e.rig.headMesh, e.rig.bodyMesh);
+      }
+
+      _raycaster.set(eyePos, camForward);
+      _raycaster.far = w.range;
+      const wallHits = _raycaster.intersectObjects(this.arena.obstacleMeshes, false);
+      const wallDist = wallHits.length > 0 ? wallHits[0].distance : w.range;
+      const enemyHits = hitMeshes.length > 0 ? _raycaster.intersectObjects(hitMeshes, false) : [];
+
+      let rushEnemy: EnemyEntity | null = null;
+      let rushPoint: THREE.Vector3 | null = null;
+      let rushIsHead = false;
+
+      for (const hit of enemyHits) {
+        if (hit.distance > wallDist) break;
+        const enemy = hit.object.userData.enemyRef as EnemyEntity | undefined;
+        if (!enemy || enemy.isDead || enemy.invulnTimer > 0) continue;
+        rushEnemy = enemy;
+        rushPoint = hit.point.clone();
+        rushIsHead = hit.object.userData.hitPart === 'head';
+        break;
+      }
+
+      // Gentle magnetic ray check if crosshair grazed near enemy silhouette before wall
+      if (!rushEnemy) {
+        let bestProj = wallDist;
+        for (const e of this.enemies) {
+          if (e.isDead || e.invulnTimer > 0 || !this.isHostile(0, 1, e.id, e.team)) continue;
+          const cy = e.pos.y + e.rig.height * 0.56;
+          const dx = e.pos.x - eyePos.x;
+          const dy = cy - eyePos.y;
+          const dz = e.pos.z - eyePos.z;
+          const proj = dx * camForward.x + dy * camForward.y + dz * camForward.z;
+          if (proj <= 0.8 || proj >= bestProj) continue;
+          const perpSq = dx * dx + dy * dy + dz * dz - proj * proj;
+          if (perpSq <= 0.68 * 0.68) {
+            bestProj = proj;
+            rushEnemy = e;
+            rushPoint = new THREE.Vector3(e.pos.x, cy, e.pos.z);
+            rushIsHead = false;
+          }
+        }
+      }
+
+      if (rushEnemy && rushPoint) {
+        if (!meleeDirectHits.has(rushEnemy.id)) {
+          hitCount++;
+          const dmg = Math.round(
+            w.damage *
+              dmgMultOverride *
+              this.armorBonuses.damageMult *
+              odMult *
+              weakMult *
+              (rushIsHead ? 1.5 : 1),
+          );
+          this.damageEnemy(rushEnemy, dmg, rushIsHead, rushPoint, camForward, w.special, 0, 1);
+          this.spawnParticles(rushPoint, 12, pinkColor, 8);
+          this.spawnParticles(rushPoint, 6, silverColor, 6.5);
+        }
+
+        const dirToEnemy = rushPoint.clone().sub(this.playerPos);
+        const rawDist = dirToEnemy.length();
+        if (rawDist > 2.2) {
+          dirToEnemy.divideScalar(rawDist);
+          this.grappleExtendTimer = 0;
+          this.grappleTargetEnemy = rushEnemy;
+          this.grappleIsEnemyRush = true;
+          this.grappleTargetPos.set(
+            rushEnemy.pos.x - dirToEnemy.x * 1.7,
+            rushEnemy.pos.y + 0.15,
+            rushEnemy.pos.z - dirToEnemy.z * 1.7,
+          );
+          this.grappleTimer = 1.65;
+          this.grappleSpeed = 46;
+          this.grappleBeamRefresh = 0.05;
+          this.grappleStallTimer = 0;
+          this.statusTip = 'KQ:H4R_U · 敵へ高速突撃！';
+          this.statusTipTimer = 0.9;
+        }
+
+        this.spawnTracer(muzzleWorld, rushPoint, pinkColor, 0.22, 1.85);
+        this.spawnTracer(muzzleWorld, rushPoint, silverColor, 0.16, 0.85);
+        this.spawnShockwave(rushPoint, 2.2, pinkColor);
+        if (this.isMultiplayer) {
+          this.mpClient?.sendImmediate({
+            type: 'combat:fx',
+            kind: 'tracer',
+            startX: muzzleWorld.x,
+            startY: muzzleWorld.y,
+            startZ: muzzleWorld.z,
+            endX: rushPoint.x,
+            endY: rushPoint.y,
+            endZ: rushPoint.z,
+            colorHex: w.accentColor,
+            widthScale: 1.85,
+            duration: 0.22,
+          });
+        }
+      } else if (wallHits.length > 0) {
+        const hit = wallHits[0];
+        const worldNormal = new THREE.Vector3(0, 1, 0);
+        if (hit.face) {
+          worldNormal
+            .copy(hit.face.normal)
+            .transformDirection(hit.object.matrixWorld)
+            .normalize();
+        }
+        const dest = hit.point.clone();
+        if (worldNormal.y > 0.6) {
+          dest.y = hit.point.y + 0.22;
+        } else {
+          dest.addScaledVector(worldNormal, 1.05);
+          dest.y = Math.max(0, hit.point.y - 0.65);
+        }
+        const maxR = this.arena.arenaRadius - 1.3;
+        const rSq = dest.x * dest.x + dest.z * dest.z;
+        if (rSq > maxR * maxR) {
+          const d = Math.sqrt(rSq);
+          dest.x = (dest.x / d) * maxR;
+          dest.z = (dest.z / d) * maxR;
+        }
+
+        this.grappleExtendTimer = 0;
+        this.grappleTargetEnemy = null;
+        this.grappleIsEnemyRush = false;
+        this.grappleTargetPos.copy(dest);
+        this.grappleTimer = 1.65;
+        this.grappleSpeed = 44;
+        this.grappleBeamRefresh = 0.05;
+        this.grappleStallTimer = 0;
+
+        this.spawnTracer(muzzleWorld, hit.point, pinkColor, 0.24, 1.75);
+        this.spawnTracer(muzzleWorld, hit.point, silverColor, 0.16, 0.8);
+        this.spawnShockwave(hit.point, 2.0, pinkColor);
+        this.spawnParticles(hit.point, 12, pinkColor, 7.5);
+        this.spawnParticles(hit.point, 6, silverColor, 6);
+        if (this.isMultiplayer) {
+          this.mpClient?.sendImmediate({
+            type: 'combat:fx',
+            kind: 'tracer',
+            startX: muzzleWorld.x,
+            startY: muzzleWorld.y,
+            startZ: muzzleWorld.z,
+            endX: hit.point.x,
+            endY: hit.point.y,
+            endZ: hit.point.z,
+            colorHex: w.accentColor,
+            widthScale: 1.75,
+            duration: 0.24,
+          });
+          this.mpClient?.sendImmediate({
+            type: 'combat:fx',
+            kind: 'shockwave',
+            startX: hit.point.x,
+            startY: hit.point.y,
+            startZ: hit.point.z,
+            colorHex: w.accentColor,
+            radius: 2.0,
+          });
+        }
+      } else {
+        const airDest = eyePos.clone().addScaledVector(camForward, w.range);
+        const maxR = this.arena.arenaRadius - 1.3;
+        const rSq = airDest.x * airDest.x + airDest.z * airDest.z;
+        if (rSq > maxR * maxR) {
+          const d = Math.sqrt(rSq);
+          airDest.x = (airDest.x / d) * maxR;
+          airDest.z = (airDest.z / d) * maxR;
+        }
+        airDest.y = THREE.MathUtils.clamp(airDest.y, 0.5, 42);
+
+        this.grappleTargetEnemy = null;
+        this.grappleIsEnemyRush = false;
+        this.grappleTargetPos.copy(airDest);
+        this.grappleExtendDuration = 0.14;
+        this.grappleExtendTimer = 0.14;
+        this.grappleTimer = 0;
+        this.grappleSpeed = 46;
+        this.grappleBeamRefresh = 0;
+        this.grappleStallTimer = 0;
+        this.statusTip = 'KQ:H4R_U · 射程限界へグラップル展開中...';
+        this.statusTipTimer = 0.7;
+
+        const firstTip = muzzleWorld.clone().lerp(airDest, 0.28);
+        this.spawnTracer(muzzleWorld, firstTip, pinkColor, 0.08, 1.5);
+        this.spawnTracer(muzzleWorld, firstTip, silverColor, 0.06, 0.75);
+      }
+
+      if (hitCount > 0) {
+        this.hitstopTimer = Math.max(this.hitstopTimer, 0.024);
+      }
+      return;
+    }
+
     if (w.special === 'dual_crow_charge') {
       const selfCenter = new THREE.Vector3(this.playerPos.x, this.playerPos.y + 1.05, this.playerPos.z);
       this.spawnShockwave(selfCenter, w.explosionRadius || w.range, new THREE.Color(w.accentColor));
@@ -2079,7 +2348,8 @@ export class FPSEngine {
           w.archetype === 'sloth_creature' ||
           w.archetype === 'crow_nightmare' ||
           w.archetype === 'kurozakura_saisei' ||
-          w.archetype === 'kakuzakura_hakai'
+          w.archetype === 'kakuzakura_hakai' ||
+          w.archetype === 'prototype_dlxxxvi'
         ? new THREE.Color(w.accentColor)
         : rankColor;
 
@@ -2105,6 +2375,8 @@ export class FPSEngine {
         ? 2.1
         : w.archetype === 'inori_kouka' || w.archetype === 'kurozakura_saisei'
         ? 1.85
+        : w.archetype === 'prototype_dlxxxvi'
+        ? 1.65
         : w.archetype === 'anima_ghostwriter'
         ? 1.45
         : w.archetype === 'sloth_creature'
@@ -2185,6 +2457,10 @@ export class FPSEngine {
 
         if (w.special === 'cryo') {
           enemy.slowTimer = 3.2;
+        }
+
+        if (w.special === 'prototype_dlxxxvi') {
+          enemy.slowTimer = Math.max(enemy.slowTimer, 4.2);
         }
 
         if (w.special === 'wind_blind') {
@@ -2474,6 +2750,11 @@ export class FPSEngine {
     return w.special === 'prototype_spring' && st.reloading;
   }
 
+  private isPlayerStealthActive(): boolean {
+    if (this.playerRespawnTimer > 0) return false;
+    return this.playerStealthTimer > 0 || this.isReloadStealthActive();
+  }
+
   private healPlayerFromPrototypeSpring(hpHeal: number, shieldHeal: number, playSfx = true) {
     if (this.phase !== 'playing' || this.playerRespawnTimer > 0) return;
     const hpGain = Math.max(0, Math.min(this.maxHp - this.hp, hpHeal));
@@ -2490,34 +2771,106 @@ export class FPSEngine {
     }
   }
 
-  private triggerPrototypeSpringLaser(w: WeaponDef, chargeRatio: number) {
+  private ensureProtoBeamMeshes() {
+    if (this.protoBeamMeshes.length === 3) return;
+    const outerColor = new THREE.Color(0xa855f7);
+    const coreColor = new THREE.Color(0xf3e8ff);
+    for (let i = 0; i < 3; i++) {
+      const outerMat = new THREE.MeshBasicMaterial({
+        color: outerColor,
+        transparent: true,
+        opacity: 0.72,
+        depthWrite: false,
+      });
+      const innerMat = new THREE.MeshBasicMaterial({
+        color: coreColor,
+        transparent: true,
+        opacity: 0.96,
+        depthWrite: false,
+      });
+      const outer = new THREE.Mesh(this.tracerGeo, outerMat);
+      const inner = new THREE.Mesh(this.tracerGeo, innerMat);
+      outer.visible = false;
+      inner.visible = false;
+      outer.frustumCulled = false;
+      inner.frustumCulled = false;
+      this.scene.add(outer, inner);
+      this.protoBeamMeshes.push({ outer, inner });
+    }
+  }
+
+  private stopContinuousPrototypeLaser() {
+    this.protoLaserActive = false;
+    this.protoLaserTickTimer = 0;
+    this.protoLaserAmmoTicks = 0;
+    this.protoLaserFxThrottle = 0;
+    this.protoLaserSoundThrottle = 0;
+    for (const beam of this.protoBeamMeshes) {
+      beam.outer.visible = false;
+      beam.inner.visible = false;
+    }
+  }
+
+  private startContinuousPrototypeLaser(w: WeaponDef) {
     if (this.guardTimer > 0 || this.electrifiedSlotTimers[this.activeSlot] > 0) return;
     const st = this.slotStates[this.activeSlot];
-    if (st.reloading || this.fireCooldown > 0) return;
+    if (st.reloading) return;
     if (w.magSize > 0 && st.ammo <= 0) {
       this.triggerReload();
       return;
     }
-    if (w.magSize > 0) st.ammo -= 1;
-
-    this.fireCooldown = 1 / Math.max(0.2, w.fireRate);
-    this.muzzleFlashSide = 'right';
-    this.recoilOffset = Math.min(0.18, this.recoilOffset + w.recoilKick * 2.4);
-    this.recoilPitch = Math.min(0.12, this.recoilPitch + w.recoilKick * 0.9);
-    this.cameraShake = Math.min(0.18, this.cameraShake + 0.11);
-    this.muzzleFlashTimer = 0.08;
+    this.ensureProtoBeamMeshes();
+    this.protoLaserActive = true;
+    this.protoLaserTickTimer = 0;
+    this.protoLaserAmmoTicks = 0;
+    this.protoLaserFxThrottle = 0;
+    this.protoLaserSoundThrottle = 0.24;
     soundEngine.playPrototypeLaser();
+    this.updateContinuousPrototypeLaser(w, 0);
+  }
 
-    const muzzleWorld = new THREE.Vector3();
-    this.getMuzzleWorldPos(muzzleWorld);
+  private updateContinuousPrototypeLaser(w: WeaponDef, dt: number) {
+    if (!this.protoLaserActive) return;
+    const st = this.slotStates[this.activeSlot];
+    if (
+      st.reloading ||
+      this.guardTimer > 0 ||
+      this.electrifiedSlotTimers[this.activeSlot] > 0 ||
+      (w.magSize > 0 && st.ammo <= 0)
+    ) {
+      this.stopContinuousPrototypeLaser();
+      if (w.magSize > 0 && st.ammo <= 0 && !st.reloading) {
+        this.triggerReload();
+      }
+      return;
+    }
+
+    this.ensureProtoBeamMeshes();
+
+    const vm = this.viewModels[this.activeSlot];
+    const rightMuzzle = new THREE.Vector3();
+    const leftMuzzle = new THREE.Vector3();
+    const centerMuzzle = new THREE.Vector3();
+    if (vm && vm.root.visible) {
+      vm.muzzlePoint.getWorldPosition(rightMuzzle);
+      if (vm.muzzlePointLeft) {
+        vm.muzzlePointLeft.getWorldPosition(leftMuzzle);
+      } else {
+        leftMuzzle.copy(rightMuzzle);
+      }
+      centerMuzzle.copy(leftMuzzle).lerp(rightMuzzle, 0.5);
+    } else {
+      this.getMuzzleWorldPos(rightMuzzle);
+      leftMuzzle.copy(rightMuzzle);
+      centerMuzzle.copy(rightMuzzle);
+    }
+
     const camForward = new THREE.Vector3();
     this.camera.getWorldDirection(camForward);
     const camRight = new THREE.Vector3().crossVectors(camForward, _up).normalize();
     if (camRight.lengthSq() < 0.001) camRight.set(1, 0, 0);
 
     const outerColor = new THREE.Color(0xa855f7);
-    const coreColor = new THREE.Color(0xf3e8ff);
-
     const hitMeshes: THREE.Object3D[] = [];
     for (const e of this.enemies) {
       if (e.isDead || !this.isHostile(0, 1, e.id, e.team)) continue;
@@ -2526,16 +2879,47 @@ export class FPSEngine {
       hitMeshes.push(e.rig.headMesh, e.rig.bodyMesh);
     }
 
-    const power = THREE.MathUtils.clamp((chargeRatio - 0.4) / 0.6, 0, 1);
+    this.protoLaserTickTimer -= dt;
+    this.protoLaserFxThrottle -= dt;
+    this.protoLaserSoundThrottle -= dt;
+
+    const doDamageTick = this.protoLaserTickTimer <= 0;
+    const doMpFx = this.isMultiplayer && this.protoLaserFxThrottle <= 0;
+    if (doDamageTick) {
+      this.protoLaserTickTimer = 0.1;
+      if (this.protoLaserSoundThrottle <= 0) {
+        this.protoLaserSoundThrottle = 0.22;
+        soundEngine.playPrototypeLaserPulse();
+      }
+      if (w.magSize > 0) {
+        if (this.protoLaserAmmoTicks % 3 === 0) {
+          st.ammo = Math.max(0, st.ammo - 1);
+          this.pushHudSnapshot();
+        }
+        this.protoLaserAmmoTicks++;
+      }
+      this.recoilOffset = Math.min(0.09, this.recoilOffset + 0.025);
+      this.recoilLeft = Math.min(0.08, this.recoilLeft + 0.032);
+      this.recoilRight = Math.min(0.08, this.recoilRight + 0.032);
+      this.cameraShake = Math.min(0.08, this.cameraShake + 0.02);
+    }
+    if (doMpFx) {
+      this.protoLaserFxThrottle = 0.1;
+    }
+
+    const power = THREE.MathUtils.clamp((this.weaponChargeTime - 0.35) / 0.65, 0, 1);
     const odMult = this.overdriveTimer > 0 ? 1.35 : 1.0;
     const weakMult = this.playerWeakTimer > 0 ? this.playerWeakMult : 1.0;
-    const baseLaserDmg = 215 + 125 * power;
+    const tickLaserDmg = 46 + 26 * power;
+    const pulseWave = 1 + Math.sin(performance.now() * 0.035) * 0.14;
 
-    let hitEnemyCount = 0;
+    const prongOrigins = [leftMuzzle, centerMuzzle, rightMuzzle];
     const prongOffsets = [-0.072, 0, 0.072];
+    let hitEnemyCount = 0;
 
     for (let idx = 0; idx < prongOffsets.length; idx++) {
       const yawOffset = prongOffsets[idx];
+      const beamStart = prongOrigins[idx];
       _dir.copy(camForward).addScaledVector(camRight, yawOffset).normalize();
 
       _raycaster.set(this.camera.position, _dir);
@@ -2556,53 +2940,82 @@ export class FPSEngine {
         hitEnemiesSeen.add(enemy.id);
         hitEnemyCount++;
 
-        const isHead = hit.object.userData.hitPart === 'head';
-        const dmg = Math.round(baseLaserDmg * this.armorBonuses.damageMult * odMult * weakMult * (isHead ? 1.5 : 1));
-        this.damageEnemy(enemy, dmg, isHead, hit.point, _dir, 'prototype_spring', 0, 1);
-        this.spawnParticles(hit.point, isHead ? 14 : 9, outerColor, 8.5);
-        this.spawnShockwave(hit.point, 2.2, outerColor);
+        if (doDamageTick) {
+          const isHead = hit.object.userData.hitPart === 'head';
+          const dmg = Math.round(
+            tickLaserDmg * this.armorBonuses.damageMult * odMult * weakMult * (isHead ? 1.5 : 1),
+          );
+          this.damageEnemy(enemy, dmg, isHead, hit.point, _dir, 'prototype_spring', 0, 1);
+          this.spawnParticles(hit.point, isHead ? 7 : 4, outerColor, 7.5);
+          if (pierced === 0) {
+            this.spawnShockwave(hit.point, 1.5, outerColor);
+          }
+        }
 
         endPoint = hit.point.clone();
         pierced++;
         if (pierced >= 4) break;
       }
 
-      if (worldHits.length > 0 && (enemyHits.length === 0 || worldHits[0].distance < enemyHits[0].distance)) {
-        this.spawnParticles(worldHits[0].point, 6, outerColor, 5.5);
-        this.spawnShockwave(worldHits[0].point, 1.8, outerColor);
+      if (
+        doDamageTick &&
+        worldHits.length > 0 &&
+        (enemyHits.length === 0 || worldHits[0].distance < enemyHits[0].distance)
+      ) {
+        this.spawnParticles(worldHits[0].point, 3, outerColor, 5.0);
       }
 
-      // Ultra-thick dual-layer violet/amethyst laser beam
-      this.spawnTracer(muzzleWorld, endPoint, outerColor, 0.34, 4.8);
-      this.spawnTracer(muzzleWorld, endPoint, coreColor, 0.25, 2.1);
+      // Position continuous live beam mesh from arm blade muzzle to impact point
+      const beamPair = this.protoBeamMeshes[idx];
+      const dist = beamStart.distanceTo(endPoint);
+      if (beamPair && dist > 0.08) {
+        const beamDir = _v3.copy(endPoint).sub(beamStart).normalize();
+        const outerScale = (4.4 + power * 1.1) * pulseWave;
+        const innerScale = (1.95 + power * 0.5) * pulseWave;
 
-      if (this.isMultiplayer) {
+        beamPair.outer.visible = true;
+        beamPair.outer.position.copy(beamStart).lerp(endPoint, 0.5);
+        beamPair.outer.scale.set(outerScale, dist, outerScale);
+        beamPair.outer.quaternion.setFromUnitVectors(_v2.set(0, 1, 0), beamDir);
+
+        beamPair.inner.visible = true;
+        beamPair.inner.position.copy(beamPair.outer.position);
+        beamPair.inner.scale.set(innerScale, dist, innerScale);
+        beamPair.inner.quaternion.copy(beamPair.outer.quaternion);
+      } else if (beamPair) {
+        beamPair.outer.visible = false;
+        beamPair.inner.visible = false;
+      }
+
+      if (doMpFx) {
         this.mpClient?.sendImmediate({
           type: 'combat:fx',
           kind: 'tracer',
-          startX: muzzleWorld.x,
-          startY: muzzleWorld.y,
-          startZ: muzzleWorld.z,
+          startX: beamStart.x,
+          startY: beamStart.y,
+          startZ: beamStart.z,
           endX: endPoint.x,
           endY: endPoint.y,
           endZ: endPoint.z,
           colorHex: '#a855f7',
-          widthScale: 4.8,
-          duration: 0.34,
+          widthScale: 4.4 + power * 0.8,
+          duration: 0.14,
         });
       }
     }
 
-    if (hitEnemyCount > 0) {
-      const hpHeal = Math.min(24, 10 + hitEnemyCount * 5);
-      const shieldHeal = Math.min(24, 10 + hitEnemyCount * 5);
+    if (doDamageTick && hitEnemyCount > 0) {
+      const hpHeal = Math.min(10, 4 + hitEnemyCount * 2);
+      const shieldHeal = Math.min(10, 4 + hitEnemyCount * 2);
       this.healPlayerFromPrototypeSpring(hpHeal, shieldHeal, true);
     }
 
-    if (w.magSize > 0 && st.ammo <= 0) {
+    if (doDamageTick && w.magSize > 0 && st.ammo <= 0) {
+      this.stopContinuousPrototypeLaser();
+      this.fireCooldown = 1 / Math.max(0.2, w.fireRate);
+      this.weaponChargeTime = 0;
       this.triggerReload();
     }
-    this.pushHudSnapshot();
   }
 
   private triggerPrototypeSpringOrbs(w: WeaponDef) {
@@ -2618,13 +3031,25 @@ export class FPSEngine {
     this.fireCooldown = 1 / Math.max(0.2, w.fireRate);
     this.muzzleFlashSide = 'right';
     this.recoilOffset = Math.min(0.14, this.recoilOffset + w.recoilKick * 1.5);
+    this.recoilLeft = 0.095;
+    this.recoilRight = 0.095;
     this.recoilPitch = Math.min(0.08, this.recoilPitch + w.recoilKick * 0.45);
     this.cameraShake = Math.min(0.1, this.cameraShake + 0.045);
     this.muzzleFlashTimer = 0.055;
     soundEngine.playPrototypeOrbs();
 
-    const muzzleWorld = new THREE.Vector3();
-    this.getMuzzleWorldPos(muzzleWorld);
+    const vm = this.viewModels[this.activeSlot];
+    const muzzleRight = new THREE.Vector3();
+    const muzzleLeft = new THREE.Vector3();
+    if (vm && vm.root.visible) {
+      vm.muzzlePoint.getWorldPosition(muzzleRight);
+      if (vm.muzzlePointLeft) vm.muzzlePointLeft.getWorldPosition(muzzleLeft);
+      else muzzleLeft.copy(muzzleRight);
+    } else {
+      this.getMuzzleWorldPos(muzzleRight);
+      muzzleLeft.copy(muzzleRight);
+    }
+
     const camForward = new THREE.Vector3();
     this.camera.getWorldDirection(camForward);
     const camRight = new THREE.Vector3().crossVectors(camForward, _up).normalize();
@@ -2646,10 +3071,11 @@ export class FPSEngine {
         .addScaledVector(camUp, Math.sin(ang) * radialCone * 0.65)
         .normalize();
 
+      const spawnOrigin = i % 2 === 0 ? muzzleRight : muzzleLeft;
       const mat = new THREE.MeshBasicMaterial({ color: orbColor });
       const mesh = new THREE.Mesh(this.projSphereGeo, mat);
       mesh.scale.setScalar(1.38);
-      mesh.position.copy(muzzleWorld).addScaledVector(_dir, 0.35);
+      mesh.position.copy(spawnOrigin).addScaledVector(_dir, 0.35);
       this.scene.add(mesh);
 
       this.projectiles.push({
@@ -3123,6 +3549,7 @@ export class FPSEngine {
         this.hitmarkerKind = isCrit ? 'crit' : 'normal';
         this.hitmarkerTimer = 0.16;
         soundEngine.playHitmarker(isCrit, false);
+        this.triggerPrototypeSetLifesteal();
         if (special === 'crimson_lightning') {
           _v2.set(enemy.pos.x, enemy.pos.y + enemy.rig.height * 0.65, enemy.pos.z);
           this.spawnParticles(_v2, 8, new THREE.Color(0xdc2626), 6.5);
@@ -3196,6 +3623,12 @@ export class FPSEngine {
       this.spawnParticles(_v2, 7, new THREE.Color(0xe11d48), 5);
     }
 
+    if (special === 'prototype_dlxxxvi') {
+      enemy.slowTimer = Math.max(enemy.slowTimer, 4.2);
+      _v2.set(enemy.pos.x, enemy.pos.y + enemy.rig.height * 0.6, enemy.pos.z);
+      this.spawnParticles(_v2, 7, new THREE.Color(0xf472b6), 5);
+    }
+
     if (special === 'blind_nojump') {
       enemy.blindTimer = Math.max(enemy.blindTimer, 3.0);
       enemy.noJumpTimer = Math.max(enemy.noJumpTimer, 4.5);
@@ -3224,10 +3657,28 @@ export class FPSEngine {
       this.hitmarkerKind = killed ? 'kill' : isCrit ? 'crit' : 'normal';
       this.hitmarkerTimer = 0.16;
       soundEngine.playHitmarker(isCrit, killed);
+      this.triggerPrototypeSetLifesteal();
     }
 
     if (killed) {
       this.handleEnemyKilled(enemy, attackerId, attackerTeam, isCrit);
+    }
+  }
+
+  private triggerPrototypeSetLifesteal() {
+    if (
+      this.playerRespawnTimer > 0 ||
+      this.prototypeSetHealCooldown > 0 ||
+      !this.getWeaponSetBonuses().prototypeResonance
+    ) {
+      return;
+    }
+    this.prototypeSetHealCooldown = 0.28;
+    const healAmt = 36;
+    this.hp = Math.min(this.maxHp, this.hp + healAmt);
+    this.healFlash = Math.max(this.healFlash, 0.36);
+    if (this.isMultiplayer) {
+      this.mpHealAccumHp += healAmt;
     }
   }
 
@@ -3318,6 +3769,7 @@ export class FPSEngine {
       enemy.slowTimer = 0;
       enemy.stunTimer = 0;
       enemy.blindTimer = 0;
+      enemy.softBlindTimer = 0;
       enemy.noJumpTimer = 0;
       enemy.sensDownTimer = 0;
       enemy.atkWeakTimer = 0;
@@ -3406,6 +3858,10 @@ export class FPSEngine {
     this.guardBlockFlash = 0.45;
     this.weaponChargeTime = 0;
     this.wasFiringHeld = false;
+    this.grappleTimer = 0;
+    this.grappleExtendTimer = 0;
+    this.grappleTargetEnemy = null;
+    this.stopContinuousPrototypeLaser();
     soundEngine.playGuardStart();
     if (this.guardShieldGroup) {
       this.guardShieldGroup.visible = true;
@@ -3525,7 +3981,7 @@ export class FPSEngine {
     }
     this.hp = Math.max(0, this.hp - rem);
     if (this.hp <= 0) {
-      this.deaths += 1;
+      const canDlxxxviRevive = this.isDlxxxviEquipped() && this.dlxxxviReviveCooldown <= 0;
       this.combo = 0;
       this.playerBurnTimer = 0;
       this.playerBurnTick = 0;
@@ -3533,17 +3989,54 @@ export class FPSEngine {
       this.playerBleedTimer = 0;
       this.playerBleedTick = 0;
       this.playerBlindTimer = 0;
+      this.playerSoftBlindTimer = 0;
       this.playerNoJumpTimer = 0;
       this.playerSensDownTimer = 0;
       this.playerWeakTimer = 0;
       this.playerWeakMult = 1;
       this.crowSetBuffTimer = 0;
+      this.grappleTimer = 0;
+      this.grappleExtendTimer = 0;
+      this.grappleTargetEnemy = null;
       this.guardTimer = 0;
       this.guardCooldown = 0;
       this.guardBlockFlash = 0;
       this.guardBlockedCount = 0;
       if (this.guardShieldGroup) this.guardShieldGroup.visible = false;
       this.clearPlayerElectrified();
+
+      const prototypeSetOn = this.getWeaponSetBonuses().prototypeResonance;
+      if (prototypeSetOn && attackerId > 0) {
+        const killerBot = this.enemies.find((b) => b.id === attackerId);
+        if (killerBot) {
+          killerBot.softBlindTimer = Math.max(killerBot.softBlindTimer, 4.5);
+          _v2.set(killerBot.pos.x, killerBot.pos.y + killerBot.rig.height * 0.85, killerBot.pos.z);
+          this.spawnParticles(_v2, 10, new THREE.Color(0xf472b6), 5.5);
+        }
+      }
+
+      if (canDlxxxviRevive) {
+        this.dlxxxviRevivePending = true;
+        this.dlxxxviReviveCooldown = 44.0;
+        this.playerRespawnTimer = 3.0;
+        this.isScoped = false;
+        this.mouseDownLeft = false;
+        this.touchFireActive = false;
+        this.weaponChargeTime = 0;
+        this.wasFiringHeld = false;
+        this.stopContinuousPrototypeLaser();
+        const vm = this.viewModels[this.activeSlot];
+        if (vm) vm.root.visible = false;
+        this.spawnShockwave(this.playerPos, 4.5, new THREE.Color(0xf472b6));
+        this.spawnParticles(this.playerPos, 18, new THREE.Color(0xf472b6), 8);
+        this.spawnParticles(this.playerPos, 10, new THREE.Color(0xe2e8f0), 6);
+        this.statusTip = 'プロトタイプ・DLXXXVI：相手への得点無効 · 3秒後にその場で復活！';
+        this.statusTipTimer = 3.0;
+        this.pushHudSnapshot();
+        return true;
+      }
+
+      this.deaths += 1;
 
       // Credit killer bot if killed by one
       if (attackerId > 0) {
@@ -3864,6 +4357,10 @@ export class FPSEngine {
       ) {
         if (this.playerStealthTimer > 0) this.playerStealthTimer = Math.max(0, this.playerStealthTimer - dt);
         if (this.playerBlindTimer > 0) this.playerBlindTimer = Math.max(0, this.playerBlindTimer - dt);
+        if (this.playerSoftBlindTimer > 0) this.playerSoftBlindTimer = Math.max(0, this.playerSoftBlindTimer - dt);
+        if (this.prototypeSetHealCooldown > 0) {
+          this.prototypeSetHealCooldown = Math.max(0, this.prototypeSetHealCooldown - dt);
+        }
         if (this.playerSlowTimer > 0) this.playerSlowTimer = Math.max(0, this.playerSlowTimer - dt);
         if (this.playerNoJumpTimer > 0) this.playerNoJumpTimer = Math.max(0, this.playerNoJumpTimer - dt);
         if (this.playerBleedTimer > 0) this.playerBleedTimer = Math.max(0, this.playerBleedTimer - dt);
@@ -3873,6 +4370,9 @@ export class FPSEngine {
           if (this.playerWeakTimer <= 0) this.playerWeakMult = 1;
         }
         if (this.crowSetBuffTimer > 0) this.crowSetBuffTimer = Math.max(0, this.crowSetBuffTimer - dt);
+        if (this.dlxxxviReviveCooldown > 0 && this.playerRespawnTimer <= 0) {
+          this.dlxxxviReviveCooldown = Math.max(0, this.dlxxxviReviveCooldown - dt);
+        }
         if (this.playerInvulnTimer > 0) this.playerInvulnTimer = Math.max(0, this.playerInvulnTimer - dt);
         if (this.dashCooldown > 0) this.dashCooldown = Math.max(0, this.dashCooldown - dt);
         this.tickGuardTimers(dt);
@@ -3918,6 +4418,7 @@ export class FPSEngine {
 
     // Handle Player respawn countdown vs live play
     if (this.playerRespawnTimer > 0) {
+      this.stopContinuousPrototypeLaser();
       if (this.isMultiplayer) {
         this.playerRespawnTimer = Math.max(0.05, this.playerRespawnTimer - dt);
       } else {
@@ -3928,6 +4429,12 @@ export class FPSEngine {
       }
       this.assistCloseness = 0;
     } else {
+      if (this.dlxxxviReviveCooldown > 0) {
+        this.dlxxxviReviveCooldown = Math.max(0, this.dlxxxviReviveCooldown - dt);
+      }
+      if (this.prototypeSetHealCooldown > 0) {
+        this.prototypeSetHealCooldown = Math.max(0, this.prototypeSetHealCooldown - dt);
+      }
       if (this.playerInvulnTimer > 0) this.playerInvulnTimer = Math.max(0, this.playerInvulnTimer - dt);
       if (this.recentLookTimer > 0) this.recentLookTimer = Math.max(0, this.recentLookTimer - dt);
       this.updateAimAssist(dt);
@@ -3996,10 +4503,14 @@ export class FPSEngine {
   }
 
   private respawnPlayer() {
+    const isSelfRevive = this.dlxxxviRevivePending;
+    this.dlxxxviRevivePending = false;
     this.playerRespawnTimer = 0;
     this.playerInvulnTimer = 1.6;
-    const sp = this.pickSafeSpawnPoint(1, 0);
-    this.playerPos.copy(sp);
+    if (!isSelfRevive) {
+      const sp = this.pickSafeSpawnPoint(1, 0);
+      this.playerPos.copy(sp);
+    }
     this.playerVel.set(0, 0, 0);
     this.hp = this.maxHp;
     this.shield = this.maxShield;
@@ -4011,6 +4522,8 @@ export class FPSEngine {
     if (this.guardShieldGroup) this.guardShieldGroup.visible = false;
     this.playerStealthTimer = 0;
     this.playerBlindTimer = 0;
+    this.playerSoftBlindTimer = 0;
+    this.prototypeSetHealCooldown = 0;
     this.playerSlowTimer = 0;
     this.playerBleedTimer = 0;
     this.playerBleedTick = 0;
@@ -4019,12 +4532,16 @@ export class FPSEngine {
     this.playerWeakTimer = 0;
     this.playerWeakMult = 1;
     this.crowSetBuffTimer = 0;
+    this.grappleTimer = 0;
+    this.grappleExtendTimer = 0;
+    this.grappleTargetEnemy = null;
     this.clearPlayerElectrified();
     this.slotFireCooldowns = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0 };
     this.crowDashTimer = 0;
     this.crowDashPulseTimer = 0;
     this.weaponChargeTime = 0;
     this.wasFiringHeld = false;
+    this.stopContinuousPrototypeLaser();
     this.playerBurnTimer = 0;
     this.playerBurnTick = 0;
     this.orbitShieldTimer = 0;
@@ -4040,6 +4557,13 @@ export class FPSEngine {
     if (vm && this.phase === 'playing') vm.root.visible = true;
     soundEngine.playPickup();
     this.healFlash = 0.35;
+    if (isSelfRevive) {
+      this.spawnShockwave(this.playerPos, 5.2, new THREE.Color(0xf472b6));
+      this.spawnParticles(this.playerPos, 20, new THREE.Color(0xf472b6), 8.5);
+      this.spawnParticles(this.playerPos, 12, new THREE.Color(0xe2e8f0), 6.5);
+      this.statusTip = 'プロトタイプ・DLXXXVI：その場に復活完了！ (CT 44s)';
+      this.statusTipTimer = 2.4;
+    }
     this.pushHudSnapshot();
   }
 
@@ -4140,11 +4664,12 @@ export class FPSEngine {
 
   private updateAimAssist(dt: number) {
     const activeW = this.getActiveWeapon();
-    const isCheckmate = activeW.special === 'checkmate';
+    const isStrongSniperAssist =
+      activeW.special === 'checkmate' || activeW.special === 'prototype_dlxxxvi';
     const isCrowNightmare = activeW.special === 'atk_weaken_33';
     const isSakuraAssist =
       activeW.archetype === 'kurozakura_saisei' || activeW.archetype === 'kakuzakura_hakai';
-    const hasBuiltinAssist = isCheckmate || isCrowNightmare || isSakuraAssist;
+    const hasBuiltinAssist = isStrongSniperAssist || isCrowNightmare || isSakuraAssist;
     if (!this.settings.aimAssist && !hasBuiltinAssist) {
       this.assistCloseness = 0;
       return;
@@ -4156,7 +4681,7 @@ export class FPSEngine {
     _v2.set(-Math.sin(this.yaw) * cosP, Math.sin(this.pitch), -Math.cos(this.yaw) * cosP).normalize();
 
     const isNaginataSniper = activeW.special === 'naginata_curse';
-    const maxDist = isCheckmate
+    const maxDist = isStrongSniperAssist
       ? 185
       : isNaginataSniper
       ? 175
@@ -4167,7 +4692,7 @@ export class FPSEngine {
         ? 120
         : 85
       : Math.min(Math.max(activeW.range, 32), 110);
-    const maxAngle = isCheckmate
+    const maxAngle = isStrongSniperAssist
       ? this.isScoped
         ? 0.24
         : 0.34
@@ -4183,7 +4708,7 @@ export class FPSEngine {
       ? 0.14
       : 0.22;
     const minDot = Math.cos(maxAngle);
-    const aimHeightRatio = isCheckmate ? 0.74 : isCrowNightmare ? 0.68 : isSakuraAssist ? 0.65 : 0.62;
+    const aimHeightRatio = isStrongSniperAssist ? 0.74 : isCrowNightmare ? 0.68 : isSakuraAssist ? 0.65 : 0.62;
 
     let bestDot = minDot;
     let hasTarget = false;
@@ -4192,7 +4717,7 @@ export class FPSEngine {
       const e = this.enemies[i];
       if (e.isDead || e.invulnTimer > 0 || !this.isHostile(0, 1, e.id, e.team)) continue;
 
-      // Aim toward upper torso (higher lock-on for Checkmate & Crow Nightmare)
+      // Aim toward upper torso (higher lock-on for Checkmate, DLXXXVI & Crow Nightmare)
       _v3.set(e.pos.x, e.pos.y + e.rig.height * aimHeightRatio, e.pos.z);
       _dir.copy(_v3).sub(_v1);
       const dist = _dir.length();
@@ -4242,7 +4767,7 @@ export class FPSEngine {
       while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
       const pitchDiff = desiredPitch - this.pitch;
 
-      const strength = isCheckmate
+      const strength = isStrongSniperAssist
         ? Math.max(1.15, this.settings.aimAssistStrength * 1.65)
         : isCrowNightmare
         ? Math.max(1.05, this.settings.aimAssistStrength * 1.45)
@@ -4250,10 +4775,10 @@ export class FPSEngine {
         ? Math.max(0.95, this.settings.aimAssistStrength * 1.25)
         : this.settings.aimAssistStrength;
       const curve = closeness * (1.35 - closeness * 0.35);
-      const maxYawStep = (isCheckmate ? 1.65 : isCrowNightmare ? 1.35 : isSakuraAssist ? 1.12 : 0.65) * strength * dt;
-      const maxPitchStep = (isCheckmate ? 1.2 : isCrowNightmare ? 1.0 : isSakuraAssist ? 0.82 : 0.45) * strength * dt;
-      const yawRate = isCheckmate ? 13.5 : isCrowNightmare ? 11.2 : isSakuraAssist ? 9.4 : 7.5;
-      const pitchRate = isCheckmate ? 11.5 : isCrowNightmare ? 9.2 : isSakuraAssist ? 7.6 : 6.2;
+      const maxYawStep = (isStrongSniperAssist ? 1.65 : isCrowNightmare ? 1.35 : isSakuraAssist ? 1.12 : 0.65) * strength * dt;
+      const maxPitchStep = (isStrongSniperAssist ? 1.2 : isCrowNightmare ? 1.0 : isSakuraAssist ? 0.82 : 0.45) * strength * dt;
+      const yawRate = isStrongSniperAssist ? 13.5 : isCrowNightmare ? 11.2 : isSakuraAssist ? 9.4 : 7.5;
+      const pitchRate = isStrongSniperAssist ? 11.5 : isCrowNightmare ? 9.2 : isSakuraAssist ? 7.6 : 6.2;
 
       this.yaw += THREE.MathUtils.clamp(
         yawDiff * Math.min(1, dt * yawRate * strength * curve),
@@ -4313,6 +4838,9 @@ export class FPSEngine {
     }
     if (this.playerBlindTimer > 0) {
       this.playerBlindTimer = Math.max(0, this.playerBlindTimer - dt);
+    }
+    if (this.playerSoftBlindTimer > 0) {
+      this.playerSoftBlindTimer = Math.max(0, this.playerSoftBlindTimer - dt);
     }
     if (this.playerSlowTimer > 0) {
       this.playerSlowTimer = Math.max(0, this.playerSlowTimer - dt);
@@ -4378,7 +4906,124 @@ export class FPSEngine {
       guardSpeedMult *
       slowSpeedMult *
       crowSpeedMult;
-    if (this.crowDashTimer > 0) {
+
+    if (
+      (this.grappleTimer > 0 || this.grappleExtendTimer > 0) &&
+      (activeW.special !== 'prototype_kq_h4ru' || this.guardTimer > 0)
+    ) {
+      this.grappleTimer = 0;
+      this.grappleExtendTimer = 0;
+      this.grappleTargetEnemy = null;
+      this.grappleStallTimer = 0;
+    }
+    if (this.grappleExtendTimer > 0) {
+      this.grappleExtendTimer = Math.max(0, this.grappleExtendTimer - dt);
+      const extProg = 1 - this.grappleExtendTimer / Math.max(0.01, this.grappleExtendDuration);
+      this.getMuzzleWorldPos(_v2);
+      _v3.copy(_v2).lerp(this.grappleTargetPos, Math.max(0.2, extProg));
+      this.spawnTracer(_v2, _v3, new THREE.Color(0xf472b6), 0.05, 1.55);
+      this.spawnTracer(_v2, _v3, new THREE.Color(0xe2e8f0), 0.04, 0.75);
+      if (this.grappleExtendTimer <= 0) {
+        this.grappleTimer = 1.55;
+        this.grappleBeamRefresh = 0;
+        this.grappleStallTimer = 0;
+        const pinkCol = new THREE.Color(0xf472b6);
+        const silverCol = new THREE.Color(0xe2e8f0);
+        this.spawnShockwave(this.grappleTargetPos, 2.2, pinkCol);
+        this.spawnParticles(this.grappleTargetPos, 12, pinkCol, 7.5);
+        this.spawnParticles(this.grappleTargetPos, 6, silverCol, 6.0);
+        this.statusTip = 'KQ:H4R_U · 射程限界アンカーへ高速移動！';
+        this.statusTipTimer = 0.9;
+        if (this.isMultiplayer) {
+          this.mpClient?.sendImmediate({
+            type: 'combat:fx',
+            kind: 'tracer',
+            startX: _v2.x,
+            startY: _v2.y,
+            startZ: _v2.z,
+            endX: this.grappleTargetPos.x,
+            endY: this.grappleTargetPos.y,
+            endZ: this.grappleTargetPos.z,
+            colorHex: '#f472b6',
+            widthScale: 1.7,
+            duration: 0.24,
+          });
+          this.mpClient?.sendImmediate({
+            type: 'combat:fx',
+            kind: 'shockwave',
+            startX: this.grappleTargetPos.x,
+            startY: this.grappleTargetPos.y,
+            startZ: this.grappleTargetPos.z,
+            colorHex: '#f472b6',
+            radius: 2.2,
+          });
+        }
+      }
+    }
+    if (this.grappleTimer > 0 && this.jumpBufferTimer > 0 && this.playerNoJumpTimer <= 0) {
+      this.grappleTimer = 0;
+      this.grappleTargetEnemy = null;
+      this.grappleStallTimer = 0;
+      this.playerVel.y = Math.max(this.playerVel.y, 10.5 * this.armorBonuses.jumpMult);
+      this.isGrounded = false;
+      this.jumpBufferTimer = 0;
+    }
+
+    if (this.grappleTimer > 0) {
+      this.grappleTimer = Math.max(0, this.grappleTimer - dt);
+      if (this.grappleTargetEnemy) {
+        if (this.grappleTargetEnemy.isDead) {
+          this.grappleTimer = 0;
+          this.grappleTargetEnemy = null;
+          this.grappleStallTimer = 0;
+        } else {
+          this.grappleTargetPos.set(
+            this.grappleTargetEnemy.pos.x,
+            this.grappleTargetEnemy.pos.y + 0.35,
+            this.grappleTargetEnemy.pos.z,
+          );
+        }
+      }
+    }
+
+    if (this.grappleTimer > 0) {
+      _v1.copy(this.grappleTargetPos).sub(this.playerPos);
+      const dist = _v1.length();
+
+      this.grappleBeamRefresh -= dt;
+      if (this.grappleBeamRefresh <= 0) {
+        this.grappleBeamRefresh = 0.055;
+        this.getMuzzleWorldPos(_v2);
+        if (this.grappleTargetEnemy) {
+          _v3.set(
+            this.grappleTargetEnemy.pos.x,
+            this.grappleTargetEnemy.pos.y + this.grappleTargetEnemy.rig.height * 0.55,
+            this.grappleTargetEnemy.pos.z,
+          );
+        } else {
+          _v3.copy(this.grappleTargetPos);
+        }
+        this.spawnTracer(_v2, _v3, new THREE.Color(0xf472b6), 0.08, 1.35);
+      }
+
+      if (dist <= 1.35 || this.grappleTimer <= 0) {
+        if (this.grappleIsEnemyRush && dist <= 2.35) {
+          this.spawnShockwave(this.grappleTargetPos, 2.2, new THREE.Color(0xf472b6));
+          this.spawnParticles(this.grappleTargetPos, 10, new THREE.Color(0xf472b6), 7.5);
+        } else if (!this.grappleIsEnemyRush) {
+          this.playerVel.y = Math.max(3.2, this.playerVel.y * 0.35);
+          this.playerVel.x *= 0.45;
+          this.playerVel.z *= 0.45;
+        }
+        this.grappleTimer = 0;
+        this.grappleTargetEnemy = null;
+        this.grappleStallTimer = 0;
+      } else {
+        const pullSpeed = this.grappleSpeed * slowSpeedMult * crowSpeedMult;
+        this.playerVel.copy(_v1).divideScalar(dist).multiplyScalar(pullSpeed);
+        this.isGrounded = false;
+      }
+    } else if (this.crowDashTimer > 0) {
       this.crowDashTimer = Math.max(0, this.crowDashTimer - dt);
       this.playerVel
         .copy(this.crowDashDir)
@@ -4423,18 +5068,28 @@ export class FPSEngine {
       }
     }
 
-    // Gravity (paused during crow charge dash for crisp directional flight)
-    if (this.crowDashTimer <= 0) {
+    // Gravity (paused during crow charge dash and grapple flight)
+    if (this.crowDashTimer <= 0 && this.grappleTimer <= 0) {
       this.playerVel.y -= 24.5 * dt;
+    }
+
+    // Step Y up before horizontal wall checks when grappling upward onto ledges
+    const grapplePreMovedY = this.grappleTimer > 0 && this.playerVel.y > 0;
+    if (grapplePreMovedY) {
+      this.playerPos.y += this.playerVel.y * dt;
     }
 
     // Horizontal movement with sliding AABB collision
     const playerRadius = 0.62;
+    const prevX = this.playerPos.x;
+    const prevZ = this.playerPos.z;
     const nextX = this.playerPos.x + this.playerVel.x * dt;
+    let grappleWallBlocked = false;
     if (!this.hitsAnyWall(nextX, this.playerPos.z, this.playerPos.y, playerRadius)) {
       this.playerPos.x = nextX;
     } else {
       this.playerVel.x = 0;
+      grappleWallBlocked = true;
     }
 
     const nextZ = this.playerPos.z + this.playerVel.z * dt;
@@ -4442,6 +5097,22 @@ export class FPSEngine {
       this.playerPos.z = nextZ;
     } else {
       this.playerVel.z = 0;
+      grappleWallBlocked = true;
+    }
+
+    if (this.grappleTimer > 0) {
+      const movedHoriz = Math.hypot(this.playerPos.x - prevX, this.playerPos.z - prevZ);
+      if (grappleWallBlocked && movedHoriz < 0.025 && Math.abs(this.playerVel.y) < 1.8) {
+        this.grappleStallTimer += dt;
+        if (this.grappleStallTimer > 0.14) {
+          this.grappleTimer = 0;
+          this.grappleTargetEnemy = null;
+          this.grappleStallTimer = 0;
+          this.playerVel.y = Math.max(3.2, this.playerVel.y * 0.35);
+        }
+      } else {
+        this.grappleStallTimer = 0;
+      }
     }
 
     // Arena boundary clamp
@@ -4454,7 +5125,9 @@ export class FPSEngine {
     }
 
     // Vertical movement & floor clamping
-    this.playerPos.y += this.playerVel.y * dt;
+    if (!grapplePreMovedY) {
+      this.playerPos.y += this.playerVel.y * dt;
+    }
     const floorY = this.arena.getFloorHeight(
       this.playerPos.x,
       this.playerPos.z,
@@ -4480,10 +5153,10 @@ export class FPSEngine {
       }
     }
 
-    // Smooth camera FOV damping (ADS / Dash widening)
+    // Smooth camera FOV damping (ADS / Dash / Grapple widening)
     const targetFov = this.isScoped
       ? activeW.zoomFov
-      : this.dashTimer > 0 || this.crowDashTimer > 0
+      : this.dashTimer > 0 || this.crowDashTimer > 0 || this.grappleTimer > 0
       ? 88
       : 75;
     this.currentFov = THREE.MathUtils.damp(this.currentFov, targetFov, 14, dt);
@@ -4560,6 +5233,7 @@ export class FPSEngine {
     );
     const targetW = WEAPON_BY_ID[this.loadout[targetSlot]] ?? this.getActiveWeapon();
     if (targetSlot === this.activeSlot) {
+      this.stopContinuousPrototypeLaser();
       this.weaponChargeTime = 0;
       this.wasFiringHeld = false;
       soundEngine.playElectrifiedJam();
@@ -4608,6 +5282,7 @@ export class FPSEngine {
     const isSlotElectrified = this.electrifiedSlotTimers[this.activeSlot] > 0;
     const wantsFire = this.mouseDownLeft || this.touchFireActive;
     if (isSlotElectrified) {
+      this.stopContinuousPrototypeLaser();
       this.weaponChargeTime = 0;
       this.wasFiringHeld = false;
       if (wantsFire && this.guardTimer <= 0) {
@@ -4668,23 +5343,33 @@ export class FPSEngine {
       this.wasFiringHeld = firingHeld;
     } else if (w.special === 'prototype_spring') {
       if (firingHeld) {
-        if (!st.reloading && this.fireCooldown <= 0) {
+        if (!st.reloading) {
           if (w.magSize > 0 && st.ammo <= 0) {
+            this.stopContinuousPrototypeLaser();
             this.triggerReload();
-          } else {
-            this.weaponChargeTime = Math.min(1.0, this.weaponChargeTime + dt * 1.45);
+          } else if (this.protoLaserActive) {
+            this.weaponChargeTime = Math.min(1.0, this.weaponChargeTime + dt * 0.55);
+            this.updateContinuousPrototypeLaser(w, dt);
+          } else if (this.fireCooldown <= 0) {
+            this.weaponChargeTime = Math.min(1.0, this.weaponChargeTime + dt * 1.65);
+            if (this.weaponChargeTime >= 0.35) {
+              this.startContinuousPrototypeLaser(w);
+            }
           }
+        } else {
+          this.stopContinuousPrototypeLaser();
+          this.weaponChargeTime = 0;
         }
       } else if (this.wasFiringHeld) {
-        if (!st.reloading && this.fireCooldown <= 0 && st.ammo > 0) {
-          if (this.weaponChargeTime >= 0.4) {
-            this.triggerPrototypeSpringLaser(w, this.weaponChargeTime);
-          } else if (this.weaponChargeTime > 0) {
-            this.triggerPrototypeSpringOrbs(w);
-          }
+        if (this.protoLaserActive) {
+          this.stopContinuousPrototypeLaser();
+          this.fireCooldown = 0.22;
+        } else if (!st.reloading && this.fireCooldown <= 0 && st.ammo > 0 && this.weaponChargeTime > 0) {
+          this.triggerPrototypeSpringOrbs(w);
         }
         this.weaponChargeTime = 0;
       } else {
+        this.stopContinuousPrototypeLaser();
         this.weaponChargeTime = 0;
       }
       this.wasFiringHeld = firingHeld;
@@ -4700,8 +5385,9 @@ export class FPSEngine {
     if (vm) {
       const hideInScope = this.isScoped && (w.slot === 6 || w.special === 'naginata_curse');
       vm.root.visible = this.phase === 'playing' && !hideInScope;
-      const pseudoStealth = this.isReloadStealthActive();
-      vm.setStealthOpacity?.(this.playerStealthTimer > 0 ? 0.36 : pseudoStealth ? 0.22 : 1.0);
+      vm.setStealthOpacity?.(
+        this.playerStealthTimer > 0 ? 0.36 : this.isReloadStealthActive() ? 0.26 : 1.0,
+      );
 
       this.recoilOffset = THREE.MathUtils.damp(this.recoilOffset, 0, 16, dt);
       this.recoilLeft = THREE.MathUtils.damp(this.recoilLeft, 0, 22, dt);
@@ -4727,20 +5413,23 @@ export class FPSEngine {
       }
 
       if (vm.leftGun && vm.rightGun) {
-        const lTargetX = this.isScoped ? -0.36 : -0.54;
-        const rTargetX = this.isScoped ? -0.14 : 0;
-        const lTilt = this.isScoped ? -0.07 : 0.02;
-        const rTilt = this.isScoped ? 0.07 : -0.02;
+        const isProtoStance =
+          w.special === 'prototype_spring' && (this.protoLaserActive || this.weaponChargeTime > 0.02);
+        const lTargetX = isProtoStance ? -0.46 : this.isScoped ? -0.36 : -0.54;
+        const rTargetX = isProtoStance ? -0.08 : this.isScoped ? -0.14 : 0;
+        const lTilt = isProtoStance ? -0.08 : this.isScoped ? -0.07 : 0.02;
+        const rTilt = isProtoStance ? 0.08 : this.isScoped ? 0.07 : -0.02;
+        const dualZ = isProtoStance ? -0.07 : -0.03;
 
         vm.leftGun.position.x = THREE.MathUtils.damp(vm.leftGun.position.x, lTargetX, 16, dt);
         vm.leftGun.position.y = THREE.MathUtils.damp(vm.leftGun.position.y, 0.075 + this.recoilLeft * 0.22, 24, dt);
-        vm.leftGun.position.z = -0.03 + this.recoilLeft * 0.92;
+        vm.leftGun.position.z = dualZ + this.recoilLeft * 0.92;
         vm.leftGun.rotation.x = THREE.MathUtils.damp(vm.leftGun.rotation.x, this.recoilLeft * 2.6, 26, dt);
         vm.leftGun.rotation.z = THREE.MathUtils.damp(vm.leftGun.rotation.z, lTilt, 16, dt);
 
         vm.rightGun.position.x = THREE.MathUtils.damp(vm.rightGun.position.x, rTargetX, 16, dt);
         vm.rightGun.position.y = THREE.MathUtils.damp(vm.rightGun.position.y, 0.075 + this.recoilRight * 0.22, 24, dt);
-        vm.rightGun.position.z = -0.03 + this.recoilRight * 0.92;
+        vm.rightGun.position.z = dualZ + this.recoilRight * 0.92;
         vm.rightGun.rotation.x = THREE.MathUtils.damp(vm.rightGun.rotation.x, this.recoilRight * 2.6, 26, dt);
         vm.rightGun.rotation.z = THREE.MathUtils.damp(vm.rightGun.rotation.z, rTilt, 16, dt);
       } else if (vm.leftBlade && vm.rightBlade) {
@@ -4813,9 +5502,10 @@ export class FPSEngine {
       vm.root.rotation.y = THREE.MathUtils.damp(vm.root.rotation.y, targetRy, 20, dt);
       vm.root.rotation.z = THREE.MathUtils.damp(vm.root.rotation.z, targetRz, 20, dt);
 
-      if (vm.spinner) {
-        const spinRate = firingHeld ? 22 : 1.5;
-        vm.spinner.rotation.z += dt * spinRate;
+      if (vm.spinner || vm.spinnerLeft) {
+        const spinRate = this.protoLaserActive ? 28 : firingHeld ? 22 : 1.5;
+        if (vm.spinner) vm.spinner.rotation.z += dt * spinRate;
+        if (vm.spinnerLeft) vm.spinnerLeft.rotation.z -= dt * spinRate;
       }
 
       if (this.muzzleFlashTimer > 0) {
@@ -4869,8 +5559,7 @@ export class FPSEngine {
 
     if (
       this.playerRespawnTimer <= 0 &&
-      this.playerStealthTimer <= 0 &&
-      !this.isReloadStealthActive() &&
+      !this.isPlayerStealthActive() &&
       this.isHostile(bot.id, bot.team, 0, 1)
     ) {
       const d = Math.hypot(this.playerPos.x - bot.pos.x, this.playerPos.z - bot.pos.z);
@@ -4965,6 +5654,7 @@ export class FPSEngine {
           e.hp = e.maxHp;
           e.invulnTimer = 1.2;
           e.sensDownTimer = 0;
+          e.softBlindTimer = 0;
           e.atkWeakTimer = 0;
           e.atkWeakMult = 1;
           e.electrifiedTimer = 0;
@@ -4973,6 +5663,7 @@ export class FPSEngine {
           e.pos.copy(this.pickSafeSpawnPoint(e.team, e.id));
           e.weapon = this.pickRandomBotWeapon();
           e.rig.gunMat.emissive.set(e.weapon.accentColor);
+          e.rig.setWeaponVisual(e.weapon.archetype);
           e.weaponSwitchTimer = 6 + Math.random() * 7;
           e.fireCooldown = 0.6 + Math.random() * 0.6;
           e.rig.root.position.copy(e.pos);
@@ -4983,6 +5674,13 @@ export class FPSEngine {
 
       if (e.invulnTimer > 0) e.invulnTimer = Math.max(0, e.invulnTimer - dt);
       if (e.sensDownTimer > 0) e.sensDownTimer = Math.max(0, e.sensDownTimer - dt);
+      if (e.softBlindTimer > 0) {
+        e.softBlindTimer = Math.max(0, e.softBlindTimer - dt);
+        if (Math.random() < 0.28) {
+          _v1.set(e.pos.x, e.pos.y + e.rig.height * 0.85, e.pos.z);
+          this.spawnParticles(_v1, 1, new THREE.Color(0xf472b6), 2.8);
+        }
+      }
       if (e.atkWeakTimer > 0) {
         e.atkWeakTimer = Math.max(0, e.atkWeakTimer - dt);
         if (e.atkWeakTimer <= 0) e.atkWeakMult = 1;
@@ -4998,6 +5696,7 @@ export class FPSEngine {
         e.weaponSwitchTimer = 6.5 + Math.random() * 7.5;
         e.weapon = this.pickRandomBotWeapon();
         e.rig.gunMat.emissive.set(e.weapon.accentColor);
+        e.rig.setWeaponVisual(e.weapon.archetype);
         e.burstLeft = 0;
         if (e.rig.telegraphLine) e.rig.telegraphLine.visible = false;
       }
@@ -5268,7 +5967,7 @@ export class FPSEngine {
     let changed = false;
     const resistScale = this.getStatusResistScale();
     const keepRatio = 1 - 0.5 * resistScale;
-    ([1, 2, 4, 5, 6] as WeaponSlotId[]).forEach((slot) => {
+    ([1, 2, 3, 4, 5, 6] as WeaponSlotId[]).forEach((slot) => {
       const st = this.slotStates[slot];
       if (st.maxAmmo > 0 && st.ammo > 0) {
         st.ammo = Math.floor(st.ammo * keepRatio);
@@ -5324,7 +6023,7 @@ export class FPSEngine {
 
       if (
         this.playerRespawnTimer <= 0 &&
-        this.playerStealthTimer <= 0 &&
+        !this.isPlayerStealthActive() &&
         this.isHostile(e.id, e.team, 0, 1)
       ) {
         _v2.set(this.playerPos.x, this.playerPos.y + 1.15, this.playerPos.z);
@@ -5402,7 +6101,7 @@ export class FPSEngine {
         if (
           this.playerRespawnTimer <= 0 &&
           this.playerInvulnTimer <= 0 &&
-          this.playerStealthTimer <= 0 &&
+          !this.isPlayerStealthActive() &&
           this.isHostile(e.id, e.team, 0, 1)
         ) {
           _v3.set(this.playerPos.x, this.playerPos.y + 1.15, this.playerPos.z);
@@ -5435,6 +6134,7 @@ export class FPSEngine {
         if (
           this.playerRespawnTimer <= 0 &&
           this.playerInvulnTimer <= 0 &&
+          !this.isPlayerStealthActive() &&
           this.isHostile(e.id, e.team, 0, 1)
         ) {
           _v3.set(this.playerPos.x, this.playerPos.y + 1.15, this.playerPos.z);
@@ -5491,7 +6191,8 @@ export class FPSEngine {
 
       if (w.special === 'naginata_curse') {
         _dir.copy(baseDir);
-        const spread = 0.024 + (e.sensDownTimer > 0 ? 0.12 : 0);
+        const spread =
+          0.024 + (e.sensDownTimer > 0 ? 0.12 : 0) + (e.softBlindTimer > 0 ? 0.085 : 0);
         _dir.x += (Math.random() - 0.5) * spread;
         _dir.y += (Math.random() - 0.5) * spread * 0.75;
         _dir.z += (Math.random() - 0.5) * spread;
@@ -5507,7 +6208,7 @@ export class FPSEngine {
         if (
           this.playerRespawnTimer <= 0 &&
           this.playerInvulnTimer <= 0 &&
-          this.playerStealthTimer <= 0 &&
+          !this.isPlayerStealthActive() &&
           this.isHostile(e.id, e.team, 0, 1)
         ) {
           _v3.set(this.playerPos.x, this.playerPos.y + 1.15, this.playerPos.z);
@@ -5581,7 +6282,11 @@ export class FPSEngine {
         hitMeshes.push(other.rig.headMesh, other.rig.bodyMesh);
       }
 
-      const aimSpread = w.spread + 0.028 + (e.sensDownTimer > 0 ? 0.12 : 0);
+      const aimSpread =
+        w.spread +
+        0.028 +
+        (e.sensDownTimer > 0 ? 0.12 : 0) +
+        (e.softBlindTimer > 0 ? 0.085 : 0);
       const burnDpsOverride = w.archetype === 'soul_sniper' ? Math.round(28 * dmgMult) : undefined;
       const widthScale =
         w.archetype === 'exterminate_laser'
@@ -5636,6 +6341,7 @@ export class FPSEngine {
         if (
           this.playerRespawnTimer <= 0 &&
           this.playerInvulnTimer <= 0 &&
+          !this.isPlayerStealthActive() &&
           this.isHostile(e.id, e.team, 0, 1)
         ) {
           _v3.set(this.playerPos.x, this.playerPos.y + 1.15, this.playerPos.z);
@@ -5676,6 +6382,9 @@ export class FPSEngine {
             if (w.special === 'slow_bleed') {
               this.applyPlayerSlow(3.4);
               this.applyPlayerBleed(4.0, 16, e.id, e.team);
+            }
+            if (w.special === 'prototype_dlxxxvi') {
+              this.applyPlayerSlow(3.5);
             }
             if (w.special === 'blind_nojump') {
               this.applyPlayerBlind(2.4);
@@ -5730,6 +6439,9 @@ export class FPSEngine {
               );
             }
             if (w.special === 'cryo') targetBot.slowTimer = 2.6;
+            if (w.special === 'prototype_dlxxxvi') {
+              targetBot.slowTimer = Math.max(targetBot.slowTimer, 4.2);
+            }
             if (w.special === 'wind_blind') targetBot.blindTimer = 3.0;
             if (w.special === 'sens_down') targetBot.sensDownTimer = 4.5;
             if (w.special === 'atk_halve' || w.special === 'atk_weaken_33') {
@@ -5786,8 +6498,7 @@ export class FPSEngine {
         if (
           this.playerRespawnTimer <= 0 &&
           this.playerInvulnTimer <= 0 &&
-          this.playerStealthTimer <= 0 &&
-          !this.isReloadStealthActive() &&
+          !this.isPlayerStealthActive() &&
           this.isHostile(e.id, e.team, 0, 1)
         ) {
           _v3.set(this.playerPos.x, this.playerPos.y + 1.15, this.playerPos.z);
@@ -5926,8 +6637,7 @@ export class FPSEngine {
             p.ownerId !== 0 &&
             this.playerRespawnTimer <= 0 &&
             this.playerInvulnTimer <= 0 &&
-            this.playerStealthTimer <= 0 &&
-            !this.isReloadStealthActive() &&
+            !this.isPlayerStealthActive() &&
             this.isHostile(p.ownerId, p.ownerTeam, 0, 1)
           ) {
             _v2.set(this.playerPos.x, this.playerPos.y + 1.15, this.playerPos.z);
@@ -7318,6 +8028,11 @@ export class FPSEngine {
       sakuraStatusResistActive: this.getWeaponSetBonuses().sakuraResist,
       crowKillSetEquipped: this.getWeaponSetBonuses().crowMomentum,
       crowKillBuffTimer: this.crowSetBuffTimer,
+      dlxxxviEquipped: this.isDlxxxviEquipped(),
+      dlxxxviReviveCooldown: this.dlxxxviReviveCooldown,
+      dlxxxviRevivePending: this.dlxxxviRevivePending,
+      softBlindTimer: this.playerSoftBlindTimer,
+      prototypeSetEquipped: this.getWeaponSetBonuses().prototypeResonance,
     });
   }
 
@@ -7337,8 +8052,9 @@ export class FPSEngine {
       pitch,
       weaponId: this.getActiveWeapon().id,
       armorLoadout: this.armorLoadout,
-      stealth: this.playerRespawnTimer <= 0 && this.playerStealthTimer > 0,
-      pseudoStealth: this.isReloadStealthActive(),
+      stealth: this.isPlayerStealthActive(),
+      pseudoStealth: false,
+      reloadStealth: this.isReloadStealthActive(),
       orbitShield: this.playerRespawnTimer <= 0 && this.orbitShieldTimer > 0,
       guarding: this.playerRespawnTimer <= 0 && this.guardTimer > 0,
       loadoutIds: Object.values(this.loadout),
@@ -7389,6 +8105,11 @@ export class FPSEngine {
         this.playerRespawnTimer = 1.5;
       } else if (!me.isDead && this.playerRespawnTimer > 0) {
         this.playerRespawnTimer = 0;
+        this.dlxxxviRevivePending = false;
+        this.playerSoftBlindTimer = 0;
+        this.grappleTimer = 0;
+        this.grappleExtendTimer = 0;
+        this.grappleTargetEnemy = null;
         this.playerPos.set(opts.spawn.x, opts.spawn.y, opts.spawn.z);
         this.playerVel.set(0, 0, 0);
         this.yaw = opts.spawn.yaw;
@@ -7439,6 +8160,7 @@ export class FPSEngine {
     if (this.guardShieldGroup) this.guardShieldGroup.visible = false;
     this.playerStealthTimer = 0;
     this.playerBlindTimer = 0;
+    this.playerSoftBlindTimer = 0;
     this.playerSlowTimer = 0;
     this.playerBleedTimer = 0;
     this.playerBleedTick = 0;
@@ -7447,6 +8169,11 @@ export class FPSEngine {
     this.playerWeakTimer = 0;
     this.playerWeakMult = 1;
     this.crowSetBuffTimer = 0;
+    this.prototypeSetHealCooldown = 0;
+    this.grappleTimer = 0;
+    this.grappleExtendTimer = 0;
+    this.grappleTargetEnemy = null;
+    this.grappleStallTimer = 0;
     this.clearPlayerElectrified();
     this.slotFireCooldowns = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0 };
     this.crowDashTimer = 0;
@@ -7455,6 +8182,8 @@ export class FPSEngine {
     this.wasFiringHeld = false;
     this.playerBurnTimer = 0;
     this.playerBurnTick = 0;
+    this.dlxxxviReviveCooldown = 0;
+    this.dlxxxviRevivePending = false;
     this.matchTimeRemaining = opts.durationSec;
     this.playerRespawnTimer = 0;
     this.playerInvulnTimer = 1.6;
@@ -7551,6 +8280,7 @@ export class FPSEngine {
 
         const weapon = WEAPON_BY_ID[a.weaponId] ?? WEAPONS[0];
         rig.gunMat.emissive.set(weapon.accentColor);
+        rig.setWeaponVisual(weapon.archetype);
 
         const nameplate = createActorNameplate(labelName, accentHex, a.isBot);
         nameplate.sprite.position.set(0, rig.height + 0.65, 0);
@@ -7606,6 +8336,7 @@ export class FPSEngine {
           bleedOwnerTeam: 1,
           stunTimer: 0,
           blindTimer: 0,
+          softBlindTimer: 0,
           noJumpTimer: 0,
           sensDownTimer: 0,
           atkWeakTimer: 0,
@@ -7681,6 +8412,7 @@ export class FPSEngine {
         if (existing.weapon.id !== a.weaponId && WEAPON_BY_ID[a.weaponId]) {
           existing.weapon = WEAPON_BY_ID[a.weaponId];
           existing.rig.gunMat.emissive.set(existing.weapon.accentColor);
+          existing.rig.setWeaponVisual(existing.weapon.archetype);
         }
         const hiddenByStealth = existing.netStealth && !isAlly;
         const isPseudo = Boolean(existing.netPseudoStealth);
@@ -7792,6 +8524,10 @@ export class FPSEngine {
 
     if (msg.type === 'match:you_killed') {
       this.playerRespawnTimer = msg.respawnTimer;
+      this.dlxxxviRevivePending = Boolean(msg.isDlxxxviRevive);
+      if (msg.reviveCooldown !== undefined) {
+        this.dlxxxviReviveCooldown = msg.reviveCooldown;
+      }
       this.isScoped = false;
       this.mouseDownLeft = false;
       this.touchFireActive = false;
@@ -7801,7 +8537,9 @@ export class FPSEngine {
       this.guardBlockedCount = 0;
       if (this.guardShieldGroup) this.guardShieldGroup.visible = false;
       this.playerStealthTimer = 0;
+      this.stopContinuousPrototypeLaser();
       this.playerBlindTimer = 0;
+      this.playerSoftBlindTimer = 0;
       this.playerSlowTimer = 0;
       this.playerBleedTimer = 0;
       this.playerBleedTick = 0;
@@ -7810,20 +8548,47 @@ export class FPSEngine {
       this.playerWeakTimer = 0;
       this.playerWeakMult = 1;
       this.crowSetBuffTimer = 0;
+      this.grappleTimer = 0;
+      this.grappleExtendTimer = 0;
+      this.grappleTargetEnemy = null;
+      this.grappleStallTimer = 0;
       this.clearPlayerElectrified();
       this.orbitShieldTimer = 0;
       this.overdriveTimer = 0;
       if (this.orbitShieldGroup) this.orbitShieldGroup.visible = false;
       const vm = this.viewModels[this.activeSlot];
       if (vm) vm.root.visible = false;
-      this.spawnParticles(this.playerPos, 16, new THREE.Color(0x38bdf8), 8);
-      this.statusTip = `${msg.killerName} に撃破された！`;
-      this.statusTipTimer = 2.2;
+      if (this.dlxxxviRevivePending) {
+        this.spawnShockwave(this.playerPos, 4.5, new THREE.Color(0xf472b6));
+        this.spawnParticles(this.playerPos, 18, new THREE.Color(0xf472b6), 8);
+        this.spawnParticles(this.playerPos, 10, new THREE.Color(0xe2e8f0), 6);
+        this.statusTip = 'プロトタイプ・DLXXXVI：相手への得点無効 · 3秒後にその場で復活！';
+        this.statusTipTimer = 3.0;
+      } else {
+        this.spawnParticles(this.playerPos, 16, new THREE.Color(0x38bdf8), 8);
+        this.statusTip = `${msg.killerName} に撃破された！`;
+        this.statusTipTimer = 2.2;
+      }
       this.pushHudSnapshot();
       return;
     }
 
+    if (msg.type === 'match:soft_blind') {
+      if (this.playerRespawnTimer <= 0) {
+        this.playerSoftBlindTimer = Math.max(this.playerSoftBlindTimer, msg.duration);
+        this.statusTip = `プロトタイプ残響：${msg.victimName} 撃破のピンク靄で視界不良 (${msg.duration.toFixed(1)}s)`;
+        this.statusTipTimer = 2.0;
+        this.pushHudSnapshot();
+      }
+      return;
+    }
+
     if (msg.type === 'match:you_respawn') {
+      const wasSelfRevive = Boolean(msg.isDlxxxviRevive);
+      this.dlxxxviRevivePending = false;
+      if (msg.reviveCooldown !== undefined) {
+        this.dlxxxviReviveCooldown = msg.reviveCooldown;
+      }
       this.playerRespawnTimer = 0;
       this.playerInvulnTimer = 1.6;
       this.guardTimer = 0;
@@ -7833,6 +8598,7 @@ export class FPSEngine {
       if (this.guardShieldGroup) this.guardShieldGroup.visible = false;
       this.playerStealthTimer = 0;
       this.playerBlindTimer = 0;
+      this.playerSoftBlindTimer = 0;
       this.playerSlowTimer = 0;
       this.playerBleedTimer = 0;
       this.playerBleedTick = 0;
@@ -7841,6 +8607,11 @@ export class FPSEngine {
       this.playerWeakTimer = 0;
       this.playerWeakMult = 1;
       this.crowSetBuffTimer = 0;
+      this.prototypeSetHealCooldown = 0;
+      this.grappleTimer = 0;
+      this.grappleExtendTimer = 0;
+      this.grappleTargetEnemy = null;
+      this.grappleStallTimer = 0;
       this.clearPlayerElectrified();
       this.slotFireCooldowns = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0 };
       this.playerPos.set(msg.x, msg.y, msg.z);
@@ -7860,6 +8631,13 @@ export class FPSEngine {
       if (vm && this.phase === 'playing') vm.root.visible = true;
       soundEngine.playPickup();
       this.healFlash = 0.35;
+      if (wasSelfRevive) {
+        this.spawnShockwave(this.playerPos, 5.2, new THREE.Color(0xf472b6));
+        this.spawnParticles(this.playerPos, 20, new THREE.Color(0xf472b6), 8.5);
+        this.spawnParticles(this.playerPos, 12, new THREE.Color(0xe2e8f0), 6.5);
+        this.statusTip = 'プロトタイプ・DLXXXVI：その場に復活完了！ (CT 44s)';
+        this.statusTipTimer = 2.4;
+      }
       this.sendMpPlayerState();
       this.pushHudSnapshot();
       return;
@@ -7919,6 +8697,7 @@ export class FPSEngine {
       this.mouseDownRight = false;
       this.touchFireActive = false;
       this.isScoped = false;
+      this.stopContinuousPrototypeLaser();
 
       const { playerRank } = this.buildScoreboard();
       let outcome: MatchResultStats['outcome'] = 'victory';
@@ -7975,6 +8754,13 @@ export class FPSEngine {
       this.guardPanelMat = null;
       this.guardFrameMat = null;
     }
+
+    for (const beam of this.protoBeamMeshes) {
+      this.scene.remove(beam.outer, beam.inner);
+      (beam.outer.material as THREE.Material).dispose();
+      (beam.inner.material as THREE.Material).dispose();
+    }
+    this.protoBeamMeshes = [];
 
     this.arena.dispose();
     this.projSphereGeo.dispose();

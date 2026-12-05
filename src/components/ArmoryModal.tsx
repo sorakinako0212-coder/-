@@ -5,6 +5,7 @@ import {
   computeWeaponSetBonuses,
   CROW_MOMENTUM_SET_IDS,
   getWeaponsBySlot,
+  PROTOTYPE_SERIES_SET_IDS,
   RANK_STYLES,
   SAKURA_RESIST_SET_IDS,
   SLOT_METADATA,
@@ -100,6 +101,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
           const sets = computeWeaponSetBonuses(eqIds);
           const sakuraCount = SAKURA_RESIST_SET_IDS.filter((id) => ownedSet.has(id)).length;
           const crowCount = CROW_MOMENTUM_SET_IDS.filter((id) => ownedSet.has(id)).length;
+          const protoCount = PROTOTYPE_SERIES_SET_IDS.filter((id) => ownedSet.has(id)).length;
           return (
             <div className="px-4 sm:px-6 py-2 bg-[#090e18] border-b border-slate-800/90 flex flex-wrap items-center gap-2 text-[11px] shrink-0">
               <div
@@ -121,6 +123,16 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
               >
                 <span className="font-mono-num">[{crowCount}/3]</span>
                 <span>クロウ・ナイトメア＋宵闇の黒鴉＋チェックメイト: キル後10s 移動速度UP & 被ダメ軽減</span>
+              </div>
+              <div
+                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border ${
+                  sets.prototypeResonance
+                    ? 'bg-pink-950/60 border-pink-400/80 text-pink-200 font-bold'
+                    : 'bg-slate-900/70 border-slate-800 text-slate-400'
+                }`}
+              >
+                <span className="font-mono-num">[{protoCount}/3]</span>
+                <span>プロトタイプ・KQ:H4R_U＋スプリング＋DLXXXVI: 攻撃時HP大回復 & 被撃破時 敵視界に薄桃妨害</span>
               </div>
             </div>
           );

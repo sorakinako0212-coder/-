@@ -39,6 +39,8 @@ export type WeaponSpecialEffect =
   | 'atk_weaken_33'
   | 'naginata_curse'
   | 'prototype_spring'
+  | 'prototype_dlxxxvi'
+  | 'prototype_kq_h4ru'
   | 'slow_bleed'
   | 'blind_nojump';
 
@@ -87,6 +89,8 @@ export type WeaponArchetype =
   | 'yumeyo_naginata'
   | 'crow_nightmare'
   | 'prototype_spring'
+  | 'prototype_dlxxxvi'
+  | 'prototype_kq_h4ru'
   | 'kurozakura_saisei'
   | 'kakuzakura_hakai';
 
@@ -366,4 +370,9 @@ export interface HudSnapshot {
   sakuraStatusResistActive?: boolean;
   crowKillSetEquipped?: boolean;
   crowKillBuffTimer?: number;
+  dlxxxviEquipped?: boolean;
+  dlxxxviReviveCooldown?: number;
+  dlxxxviRevivePending?: boolean;
+  softBlindTimer?: number;
+  prototypeSetEquipped?: boolean;
 }

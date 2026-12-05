@@ -97,6 +97,18 @@ class SoundEngine {
         osc.connect(og).connect(ctx.destination);
         osc.start(t);
         osc.stop(t + 0.24);
+      } else if (archetype === 'prototype_kq_h4ru') {
+        // High-tech silver-pink katana grapple tether launch chime + energy zip
+        const osc = ctx.createOscillator();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(620, t);
+        osc.frequency.exponentialRampToValueAtTime(1480, t + 0.14);
+        const og = ctx.createGain();
+        og.gain.setValueAtTime(0.16, t);
+        og.gain.exponentialRampToValueAtTime(0.001, t + 0.17);
+        osc.connect(og).connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.18);
       }
       return;
     }
@@ -173,6 +185,7 @@ class SoundEngine {
         archetype === 'exterminate_laser' ||
         archetype === 'kurozakura_saisei' ||
         archetype === 'soul_sniper' ||
+        archetype === 'prototype_dlxxxvi' ||
         isCheckmate
           ? 'sawtooth'
           : 'triangle';
@@ -181,6 +194,8 @@ class SoundEngine {
           ? 1120
           : archetype === 'railgun'
           ? 880
+          : archetype === 'prototype_dlxxxvi'
+          ? 760
           : isCheckmate
           ? 640
           : 420,
@@ -338,6 +353,36 @@ class SoundEngine {
     noise.connect(bp).connect(ng).connect(ctx.destination);
     noise.start(t);
     noise.stop(t + 0.34);
+  }
+
+  public playPrototypeLaserPulse() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const t = ctx.currentTime;
+
+    const osc1 = ctx.createOscillator();
+    osc1.type = 'sawtooth';
+    osc1.frequency.setValueAtTime(340, t);
+    osc1.frequency.exponentialRampToValueAtTime(220, t + 0.22);
+    const g1 = ctx.createGain();
+    g1.gain.setValueAtTime(0.01, t);
+    g1.gain.linearRampToValueAtTime(0.11, t + 0.03);
+    g1.gain.exponentialRampToValueAtTime(0.001, t + 0.23);
+    osc1.connect(g1).connect(ctx.destination);
+    osc1.start(t);
+    osc1.stop(t + 0.24);
+
+    const osc2 = ctx.createOscillator();
+    osc2.type = 'triangle';
+    osc2.frequency.setValueAtTime(680, t);
+    osc2.frequency.exponentialRampToValueAtTime(510, t + 0.22);
+    const g2 = ctx.createGain();
+    g2.gain.setValueAtTime(0.01, t);
+    g2.gain.linearRampToValueAtTime(0.07, t + 0.03);
+    g2.gain.exponentialRampToValueAtTime(0.001, t + 0.23);
+    osc2.connect(g2).connect(ctx.destination);
+    osc2.start(t);
+    osc2.stop(t + 0.24);
   }
 
   public playPrototypeOrbs() {
