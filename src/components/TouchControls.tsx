@@ -183,7 +183,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
         onPointerMove={handleLookMove}
         onPointerUp={handleLookUp}
         onPointerCancel={handleLookUp}
-        className="fixed top-12 bottom-12 left-[22%] right-0 pointer-events-auto touch-none"
+        className="fixed top-12 bottom-16 left-[22%] right-0 pointer-events-auto touch-none"
         aria-label="視点操作エリア"
       />
 

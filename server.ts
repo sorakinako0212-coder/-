@@ -17,6 +17,8 @@ import {
 import type { ArmorLoadoutMap, EnemyArchetype, WeaponDef } from './src/types/game.ts';
 import type {
   MpClientMsg,
+  MpDuelInfo,
+  MpGameMode,
   MpLobbyPlayer,
   MpNetActorState,
   MpRoomPhase,
@@ -195,6 +197,38 @@ interface ServerBot {
   kills: number;
   deaths: number;
   score: number;
+  isDuelBot?: boolean;
+  guardTimer?: number;
+  guardCooldown?: number;
+  pseudoStealth?: boolean;
+  airJumpsLeft?: number;
+}
+
+interface DuelBrain {
+  targetPlayerId: string;
+  adaptPoints: number;
+  level: number;
+  lastPlayerX: number;
+  lastPlayerY: number;
+  lastPlayerZ: number;
+  lastMoveDx: number;
+  lastMoveDz: number;
+  lastObservedAt: number;
+  lastWeaponId: string;
+  weaponUseCounts: Record<string, number>;
+  preferredDistSum: number;
+  preferredDistSamples: number;
+  jumpAffinity: number;
+  dashAffinity: number;
+  strafeAggression: number;
+  guardAffinity: number;
+  stealthAffinity: number;
+  mimicStyle: string;
+  weaponSyncCooldown: number;
+  dashCooldown: number;
+  stealthTimer: number;
+  stealthCooldown: number;
+  guardCooldown: number;
 }
 
 interface ServerRoom {
@@ -204,6 +238,7 @@ interface ServerRoom {
   settings: MpRoomSettings;
   players: Map<string, ServerPlayer>;
   bots: ServerBot[];
+  duelBrain?: DuelBrain;
   matchTimeRemaining: number;
   team1Score: number;
   team2Score: number;
@@ -264,14 +299,19 @@ function sanitizeSettings(raw: Partial<MpRoomSettings> | undefined, base?: MpRoo
     durationSec: 180,
     botHpMatch: false,
   };
-  const mode = raw?.mode === 'free_for_all' || raw?.mode === 'team_5v5' ? raw.mode : prev.mode;
+  const mode: MpGameMode =
+    raw?.mode === 'free_for_all' || raw?.mode === 'team_5v5' || raw?.mode === 'duel'
+      ? raw.mode
+      : prev.mode;
   const stageId = isStageId(raw?.stageId)
     ? raw.stageId
     : isStageId(prev.stageId)
     ? prev.stageId
     : 'standard';
   const botCount =
-    typeof raw?.botCount === 'number' && Number.isFinite(raw.botCount)
+    mode === 'duel'
+      ? 1
+      : typeof raw?.botCount === 'number' && Number.isFinite(raw.botCount)
       ? Math.max(0, Math.min(9, Math.round(raw.botCount)))
       : prev.botCount;
   const durationSec =
@@ -381,7 +421,9 @@ function toActorList(room: ServerRoom): MpNetActorState[] {
       isDead: b.isDead,
       invuln: b.invulnTimer > 0,
       stealth: false,
+      pseudoStealth: !b.isDead && Boolean(b.pseudoStealth),
       orbitShield: false,
+      guarding: !b.isDead && (b.guardTimer ?? 0) > 0,
       electrified: !b.isDead && b.electrifiedTimer > 0 && b.electrifiedWeaponId === b.weapon.id,
       weaponId: b.weapon.id,
       archetype: b.archetype,
@@ -392,6 +434,20 @@ function toActorList(room: ServerRoom): MpNetActorState[] {
     });
   }
   return list;
+}
+
+function toDuelInfo(room: ServerRoom): MpDuelInfo | undefined {
+  if (room.settings.mode !== 'duel' || !room.duelBrain) return undefined;
+  const duelBot = room.bots.find((b) => b.isDuelBot);
+  if (!duelBot) return undefined;
+  return {
+    botLevel: room.duelBrain.level,
+    mimicStyle: room.duelBrain.mimicStyle,
+    mimicWeaponId: duelBot.weapon.id,
+    botScore: duelBot.score,
+    botKills: duelBot.kills,
+    botDeaths: duelBot.deaths,
+  };
 }
 
 function isHostile(room: ServerRoom, teamA: number, idA: string, teamB: number, idB: string): boolean {
@@ -445,19 +501,138 @@ function pickRandomWeapon(): WeaponDef {
   return WEAPONS[Math.floor(Math.random() * WEAPONS.length)];
 }
 
+function pickDuelBotWeapon(room: ServerRoom, duelBot: ServerBot, distToTarget: number): WeaponDef {
+  const brain = room.duelBrain;
+  if (!brain) return pickRandomWeapon();
+  const targetPlayer = room.players.get(brain.targetPlayerId);
+  const candidateIds = new Set<string>();
+  if (targetPlayer) {
+    candidateIds.add(targetPlayer.weaponId);
+    for (const id of targetPlayer.loadoutIds) {
+      if (WEAPON_BY_ID[id]) candidateIds.add(id);
+    }
+  }
+  for (const id of Object.keys(brain.weaponUseCounts)) {
+    if (WEAPON_BY_ID[id]) candidateIds.add(id);
+  }
+  if (candidateIds.size === 0) return duelBot.weapon;
+
+  let bestId = targetPlayer?.weaponId ?? duelBot.weapon.id;
+  let bestScore = -Infinity;
+  for (const id of candidateIds) {
+    const def = WEAPON_BY_ID[id];
+    if (!def) continue;
+    const usage = brain.weaponUseCounts[id] ?? 0;
+    let s = usage * 0.65 + Math.random() * (brain.level <= 3 ? 2.2 : 0.9);
+    if (targetPlayer && id === targetPlayer.weaponId) {
+      s += 2.2 + brain.level * 0.45;
+    }
+    // Tactical range affinity as adaptation grows
+    if (brain.level >= 2) {
+      if (distToTarget < 9.5) {
+        if (def.category === 'melee' || def.archetype === 'shotgun' || def.category === 'auto') s += 2.4;
+        if (def.category === 'sniper') s -= 2.0;
+      } else if (distToTarget > 21) {
+        if (def.category === 'sniper' || def.special === 'wind_infinite_slash' || def.category === 'special') s += 2.6;
+        if (def.category === 'melee' && def.special !== 'prototype_kq_h4ru') s -= 3.2;
+      } else {
+        if (def.category === 'auto' || def.category === 'semi' || def.category === 'special' || def.category === 'heavy') s += 1.6;
+      }
+    }
+    if (s > bestScore) {
+      bestScore = s;
+      bestId = id;
+    }
+  }
+  return WEAPON_BY_ID[bestId] ?? duelBot.weapon;
+}
+
+function updateDuelBotStatsForLevel(room: ServerRoom, b: ServerBot) {
+  const brain = room.duelBrain;
+  if (!brain) return;
+  const targetPlayer = room.players.get(brain.targetPlayerId);
+  const armorLoadout =
+    targetPlayer && Object.keys(targetPlayer.armorLoadout).length > 0
+      ? { ...targetPlayer.armorLoadout }
+      : b.armorLoadout;
+  b.armorLoadout = armorLoadout;
+  const armorBonuses = computeArmorBonuses(armorLoadout);
+  const tierBonus = Math.max(0, brain.level - 1);
+  const baseHp = room.settings.botHpMatch ? 150 : 135;
+  const nextMaxHp = baseHp + armorBonuses.bonusHp + armorBonuses.bonusShield + tierBonus * 6;
+  if (nextMaxHp !== b.maxHp) {
+    const ratio = b.maxHp > 0 ? b.hp / b.maxHp : 1;
+    b.maxHp = nextMaxHp;
+    if (!b.isDead) {
+      b.hp = Math.min(b.maxHp, Math.max(1, Math.round(b.maxHp * ratio)));
+    }
+  }
+  b.damageMult = armorBonuses.damageMult * (1 + tierBonus * 0.036);
+  b.moveSpeedMult = armorBonuses.moveSpeedMult * (1 + tierBonus * 0.032);
+  b.reloadSpeedMult = armorBonuses.reloadSpeedMult * (1 + tierBonus * 0.055);
+  b.jumpMult = armorBonuses.jumpMult * (1 + Math.min(0.26, brain.jumpAffinity * 0.18 + tierBonus * 0.015));
+}
+
+function computeDuelMimicStyle(brain: DuelBrain): string {
+  const avgDist =
+    brain.preferredDistSamples > 0 ? brain.preferredDistSum / brain.preferredDistSamples : 15;
+  if (brain.stealthAffinity >= 0.34) return 'ステルス奇襲・遊撃';
+  if (brain.guardAffinity >= 0.34) return '正面ガード・反撃';
+  if (avgDist < 9.5 && brain.dashAffinity >= 0.25) return '近接ラッシュ・突撃';
+  if (avgDist > 21.5) return '遠距離狙撃・引き撃ち';
+  if (brain.jumpAffinity >= 0.38) return '立体機動・空中戦';
+  if (brain.strafeAggression >= 0.38) return '高速切り返し回避';
+  return '戦術解析・適応中';
+}
+
+function refreshDuelAdaptationLevel(room: ServerRoom) {
+  const brain = room.duelBrain;
+  if (!brain) return;
+  brain.mimicStyle = computeDuelMimicStyle(brain);
+  const nextLevel = Math.min(10, 1 + Math.floor(brain.adaptPoints / 18));
+  if (nextLevel > brain.level) {
+    brain.level = nextLevel;
+    const duelBot = room.bots.find((b) => b.isDuelBot);
+    if (duelBot) {
+      updateDuelBotStatsForLevel(room, duelBot);
+      if (!duelBot.isDead) {
+        broadcastRoom(room, {
+          type: 'match:fx',
+          fx: {
+            senderId: duelBot.id,
+            kind: 'shockwave',
+            startX: duelBot.x,
+            startY: duelBot.y + 1.0,
+            startZ: duelBot.z,
+            colorHex: '#f43f5e',
+            radius: 4.0,
+          },
+        });
+      }
+    }
+  }
+}
+
 function startMatch(room: ServerRoom) {
   room.phase = 'playing';
   room.matchTimeRemaining = room.settings.durationSec;
   room.team1Score = 0;
   room.team2Score = 0;
   room.bots = [];
+  room.duelBrain = undefined;
 
   room.nextFfaTeamSeq = 10;
   let team1Humans = 0;
   let team2Humans = 0;
+  let playerIdx = 0;
   for (const p of room.players.values()) {
     const bonuses = computeArmorBonuses(p.armorLoadout);
-    p.combatTeam = room.settings.mode === 'free_for_all' ? room.nextFfaTeamSeq++ : p.lobbyTeam;
+    if (room.settings.mode === 'duel') {
+      p.combatTeam = room.players.size === 1 ? 1 : playerIdx % 2 === 0 ? 1 : 2;
+    } else {
+      p.combatTeam = room.settings.mode === 'free_for_all' ? room.nextFfaTeamSeq++ : p.lobbyTeam;
+    }
+    playerIdx++;
     if (p.combatTeam === 1) team1Humans++;
     else if (p.combatTeam === 2) team2Humans++;
     p.maxHp = 100 + bonuses.bonusHp;
@@ -510,91 +685,196 @@ function startMatch(room: ServerRoom) {
     spawns.set(p.id, sp);
   }
 
-  // Create balanced bots
-  let team1Total = team1Humans;
-  let team2Total = team2Humans;
-  for (let i = 0; i < room.settings.botCount; i++) {
-    let team: number;
-    if (room.settings.mode === 'team_5v5') {
-      if (team1Total <= team2Total) {
-        team = 1;
-        team1Total++;
-      } else {
-        team = 2;
-        team2Total++;
-      }
-    } else {
-      team = 100 + i;
+  if (room.settings.mode === 'duel' && room.players.size <= 1) {
+    const targetPlayer = room.players.values().next().value as ServerPlayer | undefined;
+    if (targetPlayer) {
+      const startWeapon = WEAPON_BY_ID[targetPlayer.weaponId] ?? pickRandomWeapon();
+      const armorLoadout =
+        Object.keys(targetPlayer.armorLoadout).length > 0
+          ? { ...targetPlayer.armorLoadout }
+          : pickRandomHighRankArmorLoadout();
+      const armorBonuses = computeArmorBonuses(armorLoadout);
+      const baseHp = room.settings.botHpMatch ? 150 : 135;
+      const maxHp = baseHp + armorBonuses.bonusHp + armorBonuses.bonusShield;
+      const botId = 'b_duel_1';
+      const sp = pickSafeSpawn(room, botId, 2);
+
+      room.duelBrain = {
+        targetPlayerId: targetPlayer.id,
+        adaptPoints: 0,
+        level: 1,
+        lastPlayerX: targetPlayer.x,
+        lastPlayerY: targetPlayer.y,
+        lastPlayerZ: targetPlayer.z,
+        lastMoveDx: 0,
+        lastMoveDz: 0,
+        lastObservedAt: Date.now(),
+        lastWeaponId: targetPlayer.weaponId,
+        weaponUseCounts: { [targetPlayer.weaponId]: 2.0 },
+        preferredDistSum: 16,
+        preferredDistSamples: 1,
+        jumpAffinity: 0.1,
+        dashAffinity: 0.1,
+        strafeAggression: 0.15,
+        guardAffinity: 0,
+        stealthAffinity: 0,
+        mimicStyle: '戦術解析・適応中',
+        weaponSyncCooldown: 2.5,
+        dashCooldown: 2.2,
+        stealthTimer: 0,
+        stealthCooldown: 6.0,
+        guardCooldown: 4.5,
+      };
+
+      room.bots.push({
+        id: botId,
+        name: 'DUEL NEMESIS',
+        archetype: 'trooper',
+        team: 2,
+        x: sp.x,
+        y: sp.y,
+        z: sp.z,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        yaw: sp.yaw,
+        hp: maxHp,
+        maxHp,
+        speed: 6.6,
+        weapon: startWeapon,
+        armorLoadout,
+        damageMult: armorBonuses.damageMult,
+        reloadSpeedMult: armorBonuses.reloadSpeedMult,
+        moveSpeedMult: armorBonuses.moveSpeedMult,
+        jumpMult: armorBonuses.jumpMult,
+        fireCooldown: 0.85,
+        windupTimer: 0,
+        isWindingUp: false,
+        burstLeft: 0,
+        weaponSwitchTimer: 3.5,
+        strafeSign: Math.random() > 0.5 ? 1 : -1,
+        strafeTimer: 1.4,
+        slowTimer: 0,
+        stunTimer: 0,
+        blindTimer: 0,
+        softBlindTimer: 0,
+        noJumpTimer: 0,
+        sensDownTimer: 0,
+        atkWeakTimer: 0,
+        atkWeakMult: 1,
+        electrifiedTimer: 0,
+        electrifiedWeaponId: null,
+        burnTimer: 0,
+        burnTick: 0,
+        burnDps: 18,
+        burnOwnerId: '',
+        bleedTimer: 0,
+        bleedTick: 0,
+        bleedDps: 26,
+        bleedOwnerId: '',
+        isDead: false,
+        respawnTimer: 0,
+        invulnTimer: 1.6,
+        lastDamagedById: '',
+        lastDamagedAt: 0,
+        kills: 0,
+        deaths: 0,
+        score: 0,
+        isDuelBot: true,
+        guardTimer: 0,
+        guardCooldown: 0,
+        pseudoStealth: false,
+        airJumpsLeft: armorBonuses.doubleJump ? 1 : 0,
+      });
     }
+  } else {
+    // Create balanced bots
+    let team1Total = team1Humans;
+    let team2Total = team2Humans;
+    for (let i = 0; i < room.settings.botCount; i++) {
+      let team: number;
+      if (room.settings.mode === 'team_5v5') {
+        if (team1Total <= team2Total) {
+          team = 1;
+          team1Total++;
+        } else {
+          team = 2;
+          team2Total++;
+        }
+      } else {
+        team = 100 + i;
+      }
 
-    const archetype: EnemyArchetype = i % 4 === 1 ? 'scout' : i % 4 === 3 ? 'sniper' : 'trooper';
-    const armorLoadout = pickRandomHighRankArmorLoadout();
-    const armorBonuses = computeArmorBonuses(armorLoadout);
-    const baseHp = room.settings.botHpMatch ? 150 : 125;
-    const maxHp = baseHp + armorBonuses.bonusHp + armorBonuses.bonusShield;
-    const speed = archetype === 'scout' ? 9.2 : archetype === 'sniper' ? 4.8 : 6.2;
-    const botId = `b_${i + 1}`;
-    const sp = pickSafeSpawn(room, botId, team);
+      const archetype: EnemyArchetype = i % 4 === 1 ? 'scout' : i % 4 === 3 ? 'sniper' : 'trooper';
+      const armorLoadout = pickRandomHighRankArmorLoadout();
+      const armorBonuses = computeArmorBonuses(armorLoadout);
+      const baseHp = room.settings.botHpMatch ? 150 : 125;
+      const maxHp = baseHp + armorBonuses.bonusHp + armorBonuses.bonusShield;
+      const speed = archetype === 'scout' ? 9.2 : archetype === 'sniper' ? 4.8 : 6.2;
+      const botId = `b_${i + 1}`;
+      const sp = pickSafeSpawn(room, botId, team);
 
-    room.bots.push({
-      id: botId,
-      name: `BOT ${BOT_CALLSIGNS[i % BOT_CALLSIGNS.length]}`,
-      archetype,
-      team,
-      x: sp.x,
-      y: sp.y,
-      z: sp.z,
-      vx: 0,
-      vy: 0,
-      vz: 0,
-      yaw: sp.yaw,
-      hp: maxHp,
-      maxHp,
-      speed,
-      weapon: pickRandomWeapon(),
-      armorLoadout,
-      damageMult: armorBonuses.damageMult,
-      reloadSpeedMult: armorBonuses.reloadSpeedMult,
-      moveSpeedMult: armorBonuses.moveSpeedMult,
-      jumpMult: armorBonuses.jumpMult,
-      fireCooldown: 0.7 + Math.random() * 0.9,
-      windupTimer: 0,
-      isWindingUp: false,
-      burstLeft: 0,
-      weaponSwitchTimer: 6 + Math.random() * 7,
-      strafeSign: Math.random() > 0.5 ? 1 : -1,
-      strafeTimer: 1.5 + Math.random() * 2,
-      slowTimer: 0,
-      stunTimer: 0,
-      blindTimer: 0,
-      softBlindTimer: 0,
-      noJumpTimer: 0,
-      sensDownTimer: 0,
-      atkWeakTimer: 0,
-      atkWeakMult: 1,
-      electrifiedTimer: 0,
-      electrifiedWeaponId: null,
-      burnTimer: 0,
-      burnTick: 0,
-      burnDps: 18,
-      burnOwnerId: '',
-      bleedTimer: 0,
-      bleedTick: 0,
-      bleedDps: 26,
-      bleedOwnerId: '',
-      isDead: false,
-      respawnTimer: 0,
-      invulnTimer: 1.4,
-      lastDamagedById: '',
-      lastDamagedAt: 0,
-      kills: 0,
-      deaths: 0,
-      score: 0,
-    });
+      room.bots.push({
+        id: botId,
+        name: `BOT ${BOT_CALLSIGNS[i % BOT_CALLSIGNS.length]}`,
+        archetype,
+        team,
+        x: sp.x,
+        y: sp.y,
+        z: sp.z,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        yaw: sp.yaw,
+        hp: maxHp,
+        maxHp,
+        speed,
+        weapon: pickRandomWeapon(),
+        armorLoadout,
+        damageMult: armorBonuses.damageMult,
+        reloadSpeedMult: armorBonuses.reloadSpeedMult,
+        moveSpeedMult: armorBonuses.moveSpeedMult,
+        jumpMult: armorBonuses.jumpMult,
+        fireCooldown: 0.7 + Math.random() * 0.9,
+        windupTimer: 0,
+        isWindingUp: false,
+        burstLeft: 0,
+        weaponSwitchTimer: 6 + Math.random() * 7,
+        strafeSign: Math.random() > 0.5 ? 1 : -1,
+        strafeTimer: 1.5 + Math.random() * 2,
+        slowTimer: 0,
+        stunTimer: 0,
+        blindTimer: 0,
+        softBlindTimer: 0,
+        noJumpTimer: 0,
+        sensDownTimer: 0,
+        atkWeakTimer: 0,
+        atkWeakMult: 1,
+        electrifiedTimer: 0,
+        electrifiedWeaponId: null,
+        burnTimer: 0,
+        burnTick: 0,
+        burnDps: 18,
+        burnOwnerId: '',
+        bleedTimer: 0,
+        bleedTick: 0,
+        bleedDps: 26,
+        bleedOwnerId: '',
+        isDead: false,
+        respawnTimer: 0,
+        invulnTimer: 1.4,
+        lastDamagedById: '',
+        lastDamagedAt: 0,
+        kills: 0,
+        deaths: 0,
+        score: 0,
+      });
+    }
   }
 
   const snap = toLobbySnapshot(room);
   const actors = toActorList(room);
+  const duelInfo = toDuelInfo(room);
   for (const p of room.players.values()) {
     const sp = spawns.get(p.id) ?? { x: 0, y: 0, z: 26, yaw: 0 };
     sendMsg(p.ws, {
@@ -604,6 +884,7 @@ function startMatch(room: ServerRoom) {
       localTeam: p.combatTeam,
       spawn: sp,
       actors,
+      duelInfo,
     });
   }
 }
@@ -620,6 +901,7 @@ function endMatch(room: ServerRoom) {
     team1Score: room.team1Score,
     team2Score: room.team2Score,
     actors: toActorList(room),
+    duelInfo: toDuelInfo(room),
   });
 }
 
@@ -648,7 +930,7 @@ function awardKill(room: ServerRoom, attackerId: string, isHeadshot: boolean, sc
     if (computeWeaponSetBonuses(p.loadoutIds).crowMomentum) {
       p.crowBuffTimer = 10.0;
     }
-    if (room.settings.mode === 'team_5v5') {
+    if (room.settings.mode === 'team_5v5' || room.settings.mode === 'duel') {
       if (p.combatTeam === 1) room.team1Score += pts;
       else if (p.combatTeam === 2) room.team2Score += pts;
     }
@@ -658,7 +940,11 @@ function awardKill(room: ServerRoom, attackerId: string, isHeadshot: boolean, sc
   if (b) {
     b.kills += 1;
     b.score += pts;
-    if (room.settings.mode === 'team_5v5') {
+    if (b.isDuelBot && room.duelBrain) {
+      room.duelBrain.adaptPoints += 4.5;
+      refreshDuelAdaptationLevel(room);
+    }
+    if (room.settings.mode === 'team_5v5' || room.settings.mode === 'duel') {
       if (b.team === 1) room.team1Score += pts;
       else if (b.team === 2) room.team2Score += pts;
     }
@@ -987,11 +1273,30 @@ function applyDamageToBot(
   burnDps?: number,
   killScoreMult = 1,
   sensDownSec?: number,
+  onBlocked?: () => void,
+  canBeGuarded = true,
 ): boolean {
   if (victim.isDead || victim.invulnTimer > 0) return false;
   const attacker = getActorInfo(room, attackerId);
   if (attackerId && !isHostile(room, attacker.team, attackerId, victim.team, victim.id)) {
     return false;
+  }
+
+  if (canBeGuarded && (victim.guardTimer ?? 0) > 0 && attackerId) {
+    const atkCoords = getActorCoords(room, attackerId);
+    if (atkCoords) {
+      const dx = atkCoords.x - victim.x;
+      const dz = atkCoords.z - victim.z;
+      const len = Math.hypot(dx, dz);
+      const fwdX = Math.sin(victim.yaw);
+      const fwdZ = Math.cos(victim.yaw);
+      const dot = len < 0.35 ? 1.0 : (dx / len) * fwdX + (dz / len) * fwdZ;
+      if (dot >= 0.2) {
+        victim.guardTimer = Math.min(3.5, (victim.guardTimer ?? 0) + 0.3);
+        onBlocked?.();
+        return false;
+      }
+    }
   }
 
   const finalDmg = Math.max(1, Math.round(amount));
@@ -1053,8 +1358,10 @@ function applyDamageToBot(
     victim.hp = 0;
     victim.isDead = true;
     victim.deaths += 1;
-    victim.respawnTimer = 2.6;
+    victim.respawnTimer = victim.isDuelBot ? 2.2 : 2.6;
     victim.isWindingUp = false;
+    victim.guardTimer = 0;
+    victim.pseudoStealth = false;
     victim.burnTimer = 0;
     victim.bleedTimer = 0;
     victim.slowTimer = 0;
@@ -1066,6 +1373,10 @@ function applyDamageToBot(
     victim.atkWeakMult = 1;
     victim.electrifiedTimer = 0;
     victim.electrifiedWeaponId = null;
+    if (victim.isDuelBot && room.duelBrain) {
+      room.duelBrain.adaptPoints += 14;
+      refreshDuelAdaptationLevel(room);
+    }
     if (attackerId && attackerId !== victim.id) {
       awardKill(room, attackerId, isHeadshot, killScoreMult);
     }
@@ -1320,6 +1631,26 @@ function tickRoom(room: ServerRoom, dt: number) {
     }
   }
 
+  if (room.settings.mode === 'duel' && room.duelBrain) {
+    room.duelBrain.adaptPoints += dt * 0.85;
+    if (room.duelBrain.weaponSyncCooldown > 0) {
+      room.duelBrain.weaponSyncCooldown = Math.max(0, room.duelBrain.weaponSyncCooldown - dt);
+    }
+    if (room.duelBrain.dashCooldown > 0) {
+      room.duelBrain.dashCooldown = Math.max(0, room.duelBrain.dashCooldown - dt);
+    }
+    if (room.duelBrain.stealthTimer > 0) {
+      room.duelBrain.stealthTimer = Math.max(0, room.duelBrain.stealthTimer - dt);
+    }
+    if (room.duelBrain.stealthCooldown > 0) {
+      room.duelBrain.stealthCooldown = Math.max(0, room.duelBrain.stealthCooldown - dt);
+    }
+    if (room.duelBrain.guardCooldown > 0) {
+      room.duelBrain.guardCooldown = Math.max(0, room.duelBrain.guardCooldown - dt);
+    }
+    refreshDuelAdaptationLevel(room);
+  }
+
   // Update server Bots
   for (const b of room.bots) {
     if (b.isDead) {
@@ -1336,9 +1667,18 @@ function tickRoom(room: ServerRoom, dt: number) {
         b.vy = 0;
         b.vz = 0;
         b.yaw = sp.yaw;
-        b.weapon = pickRandomWeapon();
-        b.weaponSwitchTimer = 6 + Math.random() * 7;
-        b.fireCooldown = 0.6 + Math.random() * 0.6;
+        b.guardTimer = 0;
+        b.pseudoStealth = false;
+        if (b.isDuelBot && room.duelBrain) {
+          const targetP = room.players.get(room.duelBrain.targetPlayerId);
+          const dToTarget = targetP ? Math.hypot(targetP.x - b.x, targetP.z - b.z) : 16;
+          b.weapon = pickDuelBotWeapon(room, b, dToTarget);
+          b.weaponSwitchTimer = Math.max(2.0, 5.2 - room.duelBrain.level * 0.3);
+        } else {
+          b.weapon = pickRandomWeapon();
+          b.weaponSwitchTimer = 6 + Math.random() * 7;
+        }
+        b.fireCooldown = 0.55 + Math.random() * 0.45;
         b.softBlindTimer = 0;
       }
       continue;
@@ -1357,9 +1697,31 @@ function tickRoom(room: ServerRoom, dt: number) {
       b.electrifiedTimer = Math.max(0, b.electrifiedTimer - dt);
       if (b.electrifiedTimer <= 0) b.electrifiedWeaponId = null;
     }
+    if ((b.guardTimer ?? 0) > 0) {
+      b.guardTimer = Math.max(0, (b.guardTimer ?? 0) - dt);
+      if (b.guardTimer <= 0 && b.isDuelBot && room.duelBrain) {
+        room.duelBrain.guardCooldown = Math.max(4.5, 8.5 - room.duelBrain.level * 0.35);
+      }
+    }
+    if (b.isDuelBot && room.duelBrain) {
+      b.pseudoStealth = room.duelBrain.stealthTimer > 0;
+    }
 
     b.weaponSwitchTimer -= dt;
-    if (b.weaponSwitchTimer <= 0) {
+    if (b.isDuelBot && room.duelBrain) {
+      if (b.weaponSwitchTimer <= 0 || room.duelBrain.weaponSyncCooldown <= 0) {
+        const targetP = room.players.get(room.duelBrain.targetPlayerId);
+        const dToTarget = targetP ? Math.hypot(targetP.x - b.x, targetP.z - b.z) : 16;
+        const nextW = pickDuelBotWeapon(room, b, dToTarget);
+        if (nextW.id !== b.weapon.id) {
+          b.weapon = nextW;
+          b.burstLeft = 0;
+        }
+        const interval = Math.max(2.2, 5.5 - room.duelBrain.level * 0.32);
+        b.weaponSwitchTimer = interval;
+        room.duelBrain.weaponSyncCooldown = interval;
+      }
+    } else if (b.weaponSwitchTimer <= 0) {
       b.weaponSwitchTimer = 6.5 + Math.random() * 7.5;
       b.weapon = pickRandomWeapon();
       b.burstLeft = 0;
@@ -1464,7 +1826,8 @@ function tickRoom(room: ServerRoom, dt: number) {
 
     const slowFactor = b.slowTimer > 0 ? 0.45 : 1.0;
     const w = b.weapon;
-    const preferredDist =
+    const duelBrain = b.isDuelBot ? room.duelBrain : undefined;
+    let preferredDist =
       w.special === 'crimson_lightning'
         ? 12.0
         : w.special === 'naginata_curse'
@@ -1477,10 +1840,65 @@ function tickRoom(room: ServerRoom, dt: number) {
         ? 26.0
         : 16.5;
 
+    if (duelBrain) {
+      const avgPlayerDist =
+        duelBrain.preferredDistSamples > 0
+          ? duelBrain.preferredDistSum / duelBrain.preferredDistSamples
+          : preferredDist;
+      const blend = Math.min(0.55, 0.15 + (duelBrain.level - 1) * 0.045);
+      preferredDist = preferredDist * (1 - blend) + avgPlayerDist * blend;
+      if (w.category === 'melee' && w.special !== 'prototype_kq_h4ru') {
+        preferredDist = Math.min(preferredDist, 3.2);
+      } else if (w.special === 'prototype_kq_h4ru') {
+        preferredDist = Math.min(preferredDist, 9.5);
+      }
+
+      // Duel BOT mimicked tactical stealth shimmer
+      if (
+        duelBrain.level >= 4 &&
+        duelBrain.stealthAffinity >= 0.3 &&
+        duelBrain.stealthCooldown <= 0 &&
+        horizDist > 6 &&
+        horizDist < 34
+      ) {
+        duelBrain.stealthTimer = 2.2;
+        duelBrain.stealthCooldown = Math.max(9.5, 16 - duelBrain.level * 0.55);
+        b.pseudoStealth = true;
+      }
+
+      // Duel BOT mimicked Frontal Guard
+      if (
+        duelBrain.level >= 3 &&
+        (b.guardTimer ?? 0) <= 0 &&
+        duelBrain.guardCooldown <= 0 &&
+        (duelBrain.guardAffinity >= 0.25 || b.hp < b.maxHp * 0.55) &&
+        horizDist < 28 &&
+        bestTarget.kind === 'player'
+      ) {
+        const pRef = bestTarget.ref;
+        const toBotX = b.x - pRef.x;
+        const toBotZ = b.z - pRef.z;
+        const pFwdX = -Math.sin(pRef.yaw);
+        const pFwdZ = -Math.cos(pRef.yaw);
+        const lenToBot = Math.hypot(toBotX, toBotZ) || 1;
+        const playerAimDot = (toBotX / lenToBot) * pFwdX + (toBotZ / lenToBot) * pFwdZ;
+        if (playerAimDot > 0.72 && Math.random() < dt * (1.2 + duelBrain.guardAffinity * 2.5)) {
+          b.guardTimer = 1.25;
+          b.isWindingUp = false;
+          b.burstLeft = 0;
+        }
+      }
+    }
+
     b.strafeTimer -= dt;
     if (b.strafeTimer <= 0) {
       b.strafeSign *= -1;
-      b.strafeTimer = 1.4 + Math.random() * 2.0;
+      if (duelBrain) {
+        const minStrafe = Math.max(0.42, 1.35 - duelBrain.level * 0.08 - duelBrain.strafeAggression * 0.35);
+        b.strafeTimer = minStrafe + Math.random() * 0.75;
+      } else {
+        b.strafeTimer = 1.4 + Math.random() * 2.0;
+      }
     }
 
     if (horizDist > 0.1) {
@@ -1494,18 +1912,62 @@ function tickRoom(room: ServerRoom, dt: number) {
       if (horizDist > preferredDist + 2) {
         moveX += nx;
         moveZ += nz;
-      } else if (horizDist < preferredDist - 3 && w.category === 'sniper') {
-        moveX -= nx * 0.8;
-        moveZ -= nz * 0.8;
+      } else if (horizDist < preferredDist - 3 && (w.category === 'sniper' || (duelBrain && preferredDist > 18))) {
+        moveX -= nx * 0.85;
+        moveZ -= nz * 0.85;
       }
-      moveX += px * 0.55;
-      moveZ += pz * 0.55;
+      const strafeWeight = duelBrain ? 0.65 + duelBrain.strafeAggression * 0.5 : 0.55;
+      moveX += px * strafeWeight;
+      moveZ += pz * strafeWeight;
 
       const mLen = Math.hypot(moveX, moveZ) || 1;
       const spd = b.speed * w.moveSpeedMult * b.moveSpeedMult * slowFactor;
-      const damp = 1 - Math.exp(-8 * dt);
+      const damp = 1 - Math.exp(-(duelBrain ? 10.5 : 8) * dt);
       b.vx += ((moveX / mLen) * spd - b.vx) * damp;
       b.vz += ((moveZ / mLen) * spd - b.vz) * damp;
+
+      // Duel BOT mimicked dash / grapple-lunge burst
+      if (
+        duelBrain &&
+        duelBrain.dashCooldown <= 0 &&
+        duelBrain.level >= 2 &&
+        (duelBrain.dashAffinity >= 0.22 ||
+          w.special === 'prototype_kq_h4ru' ||
+          w.special === 'dual_crow_charge' ||
+          w.special === 'lunge')
+      ) {
+        const isGrappleOrLunge =
+          (w.special === 'prototype_kq_h4ru' || w.special === 'dual_crow_charge' || w.special === 'lunge') &&
+          horizDist > 3.2 &&
+          horizDist < 25;
+        if (isGrappleOrLunge || Math.random() < dt * (0.9 + duelBrain.dashAffinity * 2.2)) {
+          const rushScale = isGrappleOrLunge ? 19.5 : 13.5 + duelBrain.level * 0.45;
+          const dashDirX = isGrappleOrLunge ? nx : moveX / mLen;
+          const dashDirZ = isGrappleOrLunge ? nz : moveZ / mLen;
+          b.vx = dashDirX * rushScale * slowFactor;
+          b.vz = dashDirZ * rushScale * slowFactor;
+          if (isGrappleOrLunge && b.noJumpTimer <= 0) {
+            b.vy = Math.max(b.vy, 5.8);
+            broadcastRoom(room, {
+              type: 'match:fx',
+              fx: {
+                senderId: b.id,
+                kind: 'tracer',
+                startX: b.x,
+                startY: b.y + 1.0,
+                startZ: b.z,
+                endX: bestTarget.x,
+                endY: bestTarget.y,
+                endZ: bestTarget.z,
+                colorHex: w.accentColor,
+                widthScale: 1.5,
+                duration: 0.2,
+              },
+            });
+          }
+          duelBrain.dashCooldown = Math.max(1.8, 4.2 - duelBrain.level * 0.22);
+        }
+      }
     }
 
     b.vy -= 22 * dt;
@@ -1533,9 +1995,25 @@ function tickRoom(room: ServerRoom, dt: number) {
     if (b.y <= floorY) {
       b.y = floorY;
       b.vy = 0;
-      if (b.noJumpTimer <= 0 && Math.random() < dt * 0.22 * b.jumpMult) {
+      if (duelBrain) {
+        b.airJumpsLeft = duelBrain.level >= 5 || computeArmorBonuses(b.armorLoadout).doubleJump ? 1 : 0;
+      }
+      const jumpProbRate = duelBrain
+        ? (0.18 + duelBrain.jumpAffinity * 1.45 + (duelBrain.level - 1) * 0.04) * b.jumpMult
+        : 0.22 * b.jumpMult;
+      if (b.noJumpTimer <= 0 && Math.random() < dt * jumpProbRate) {
         b.vy = 7.4 * b.jumpMult;
       }
+    } else if (
+      duelBrain &&
+      (b.airJumpsLeft ?? 0) > 0 &&
+      b.vy < -1.5 &&
+      b.noJumpTimer <= 0 &&
+      duelBrain.jumpAffinity >= 0.35 &&
+      Math.random() < dt * 1.6
+    ) {
+      b.airJumpsLeft = (b.airJumpsLeft ?? 1) - 1;
+      b.vy = 7.4 * b.jumpMult;
     }
 
     for (let j = 0; j < stage.jumpPads.length; j++) {
@@ -1632,7 +2110,7 @@ function tickRoom(room: ServerRoom, dt: number) {
       const dirX = dx / dist3d;
       const dirZ = dz / dist3d;
 
-      // Accuracy scales with distance and weapon spread
+      // Accuracy scales with distance and weapon spread (+ progressive adaptation in Duel mode)
       const isBotNaginata = w.special === 'naginata_curse';
       const hitChanceBase =
         isWindInf
@@ -1646,10 +2124,14 @@ function tickRoom(room: ServerRoom, dt: number) {
             ? 0.88
             : 0
           : Math.max(0.18, Math.min(0.86, 0.88 - dist3d * 0.011 - w.spread * 2.5));
-      const hitChance =
+      const duelAccMult = duelBrain ? 0.86 + (duelBrain.level - 1) * 0.032 : 1.0;
+      const hitChance = Math.min(
+        0.93,
         hitChanceBase *
-        (b.sensDownTimer > 0 ? 0.52 : 1) *
-        (b.softBlindTimer > 0 ? 0.72 : 1);
+          duelAccMult *
+          (b.sensDownTimer > 0 ? 0.52 : 1) *
+          (b.softBlindTimer > 0 ? 0.72 : 1),
+      );
 
       const didHit = hasLoS && dist3d <= effectiveRange + 2 && Math.random() <= hitChance;
 
@@ -1775,7 +2257,8 @@ function tickRoom(room: ServerRoom, dt: number) {
     };
 
     const isBotElectrified = b.electrifiedTimer > 0 && b.electrifiedWeaponId === b.weapon.id;
-    if (isBotElectrified) {
+    const isBotGuarding = (b.guardTimer ?? 0) > 0;
+    if (isBotElectrified || isBotGuarding) {
       b.isWindingUp = false;
       b.burstLeft = 0;
     } else if (b.isWindingUp) {
@@ -1811,7 +2294,15 @@ function tickRoom(room: ServerRoom, dt: number) {
               : (0.85 + Math.random() * 0.75) / b.reloadSpeedMult;
         } else if (hasLoS) {
           b.isWindingUp = true;
-          b.windupTimer = w.category === 'sniper' ? 0.68 : 0.28;
+          if (duelBrain) {
+            const tier = duelBrain.level - 1;
+            b.windupTimer =
+              w.category === 'sniper'
+                ? Math.max(0.28, 0.66 - tier * 0.04)
+                : Math.max(0.13, 0.34 - tier * 0.022);
+          } else {
+            b.windupTimer = w.category === 'sniper' ? 0.68 : 0.28;
+          }
         } else {
           b.fireCooldown = 0.35;
         }
@@ -1825,6 +2316,7 @@ function tickRoom(room: ServerRoom, dt: number) {
     team1Score: room.team1Score,
     team2Score: room.team2Score,
     actors: toActorList(room),
+    duelInfo: toDuelInfo(room),
   });
 }
 
@@ -2095,6 +2587,7 @@ async function bootstrap() {
             localTeam: player.combatTeam,
             spawn: { x: player.x, y: player.y, z: player.z, yaw: player.yaw },
             actors: toActorList(room),
+            duelInfo: toDuelInfo(room),
           });
           if (player.isDead) {
             sendMsg(ws, {
@@ -2231,6 +2724,7 @@ async function bootstrap() {
             localTeam: player.combatTeam,
             spawn: sp,
             actors: toActorList(room),
+            duelInfo: toDuelInfo(room),
           });
         }
         return;
@@ -2399,6 +2893,69 @@ async function bootstrap() {
             player.electrifiedWeaponId = null;
           }
         }
+        if (room.settings.mode === 'duel' && room.duelBrain && room.duelBrain.targetPlayerId === player.id) {
+          const brain = room.duelBrain;
+          const now = Date.now();
+          const dtObs = Math.max(0.02, Math.min(0.4, (now - brain.lastObservedAt) / 1000));
+          const dx = player.x - brain.lastPlayerX;
+          const dy = player.y - brain.lastPlayerY;
+          const dz = player.z - brain.lastPlayerZ;
+          const hDist = Math.hypot(dx, dz);
+          const hSpeed = hDist / dtObs;
+          if (hSpeed > 11.2) {
+            brain.dashAffinity = Math.min(1, brain.dashAffinity + 0.08);
+            brain.adaptPoints += 0.25;
+          } else {
+            brain.dashAffinity = Math.max(0.05, brain.dashAffinity * 0.996);
+          }
+          if (hDist > 0.08 && (brain.lastMoveDx !== 0 || brain.lastMoveDz !== 0)) {
+            const dot =
+              (dx / hDist) * brain.lastMoveDx + (dz / hDist) * brain.lastMoveDz;
+            if (dot < -0.15) {
+              brain.strafeAggression = Math.min(1, brain.strafeAggression + 0.09);
+            } else {
+              brain.strafeAggression = Math.max(0.1, brain.strafeAggression * 0.994);
+            }
+          }
+          if (hDist > 0.08) {
+            brain.lastMoveDx = dx / hDist;
+            brain.lastMoveDz = dz / hDist;
+          }
+          const stageFloorY = getArenaFloorHeight(
+            player.x,
+            player.z,
+            player.y + 0.4,
+            room.settings.stageId,
+          );
+          if (player.y - stageFloorY > 0.45 || dy / dtObs > 2.2) {
+            brain.jumpAffinity = Math.min(1, brain.jumpAffinity + 0.07);
+          } else {
+            brain.jumpAffinity = Math.max(0.08, brain.jumpAffinity * 0.995);
+          }
+          if (player.stealth || player.pseudoStealth) {
+            brain.stealthAffinity = Math.min(1, brain.stealthAffinity + 0.14);
+            brain.adaptPoints += 0.35;
+          } else {
+            brain.stealthAffinity = Math.max(0, brain.stealthAffinity * 0.997);
+          }
+          if (player.weaponId !== brain.lastWeaponId) {
+            brain.lastWeaponId = player.weaponId;
+            brain.weaponUseCounts[player.weaponId] =
+              (brain.weaponUseCounts[player.weaponId] ?? 0) + 1.5;
+            brain.adaptPoints += 1.8;
+            brain.weaponSyncCooldown = Math.min(
+              brain.weaponSyncCooldown,
+              Math.max(0.6, 2.8 - brain.level * 0.22),
+            );
+          } else {
+            brain.weaponUseCounts[player.weaponId] =
+              (brain.weaponUseCounts[player.weaponId] ?? 0) + dtObs * 0.4;
+          }
+          brain.lastPlayerX = player.x;
+          brain.lastPlayerY = player.y;
+          brain.lastPlayerZ = player.z;
+          brain.lastObservedAt = now;
+        }
         return;
       }
 
@@ -2407,6 +2964,10 @@ async function bootstrap() {
         if (player.guardTimer <= 0 && player.guardCooldown <= 0) {
           const protoBonus = computeWeaponSetBonuses(player.loadoutIds).prototypeResonance;
           player.guardTimer = protoBonus ? 2.5 : 1.5;
+          if (room.settings.mode === 'duel' && room.duelBrain && room.duelBrain.targetPlayerId === player.id) {
+            room.duelBrain.guardAffinity = Math.min(1, room.duelBrain.guardAffinity + 0.24);
+            room.duelBrain.adaptPoints += 2.0;
+          }
         }
         return;
       }
@@ -2547,7 +3108,36 @@ async function bootstrap() {
 
         const targetBot = room.bots.find((b) => b.id === msg.targetId);
         if (targetBot) {
+          if (
+            room.settings.mode === 'duel' &&
+            room.duelBrain &&
+            room.duelBrain.targetPlayerId === player.id &&
+            targetBot.isDuelBot
+          ) {
+            const brain = room.duelBrain;
+            const dToBot = Math.hypot(targetBot.x - player.x, targetBot.z - player.z);
+            brain.preferredDistSum += dToBot;
+            brain.preferredDistSamples += 1;
+            if (WEAPON_BY_ID[msg.weaponId]) {
+              brain.weaponUseCounts[msg.weaponId] =
+                (brain.weaponUseCounts[msg.weaponId] ?? 0) + 2.2;
+            }
+            brain.adaptPoints += msg.isHeadshot ? 5.5 : 3.2;
+            if (
+              brain.level >= 3 &&
+              brain.guardAffinity >= 0.28 &&
+              (targetBot.guardTimer ?? 0) <= 0 &&
+              brain.guardCooldown <= 0 &&
+              !targetBot.isDead &&
+              Math.random() < 0.35 + brain.guardAffinity * 0.35
+            ) {
+              targetBot.guardTimer = 1.25;
+              targetBot.isWindingUp = false;
+              targetBot.burstLeft = 0;
+            }
+          }
           const botSpecial = isEmpPulse ? 'emp_pulse' : effectiveSpecial;
+          let blockedBotGuard = false;
           const killed = applyDamageToBot(
             room,
             targetBot,
@@ -2561,6 +3151,9 @@ async function bootstrap() {
             msg.burnDps,
             killScoreMult,
             resolvedSensDown,
+            () => {
+              blockedBotGuard = true;
+            },
           );
           if (killed && w?.special === 'kill_stealth') {
             player.stealth = true;
@@ -2570,9 +3163,10 @@ async function bootstrap() {
             sendMsg(ws, {
               type: 'match:hit_confirm',
               targetId: targetBot.id,
-              damage: clampedDmg,
-              isHeadshot: Boolean(msg.isHeadshot),
+              damage: blockedBotGuard ? 0 : clampedDmg,
+              isHeadshot: blockedBotGuard ? false : Boolean(msg.isHeadshot),
               killed,
+              blocked: blockedBotGuard,
             });
           }
         }

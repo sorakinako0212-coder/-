@@ -30,7 +30,7 @@ import { buildArena, ArenaData } from './arena';
 import { buildWeaponViewModel, WeaponViewModel } from './weaponModels';
 import { buildEnemyRig, createActorNameplate, ActorNameplate, EnemyRig } from './enemyModels';
 import { MultiplayerClient } from '../net/mpClient';
-import type { MpGameMode, MpNetActorState, MpServerMsg } from '../types/multiplayer';
+import type { MpDuelInfo, MpGameMode, MpNetActorState, MpServerMsg } from '../types/multiplayer';
 
 // Module-scope scratch math objects (Zero GC in requestAnimationFrame)
 const _v1 = new THREE.Vector3();
@@ -550,6 +550,7 @@ export class FPSEngine {
   private mpHealAccumShield = 0;
   private mpHealTimer = 0;
   private mpDamageWeaponOverride = '';
+  private duelInfo?: HudSnapshot['duelInfo'];
 
   constructor(
     container: HTMLElement,
@@ -894,6 +895,7 @@ export class FPSEngine {
     this.localPlayerTeam = 1;
     this.localPlayerName = 'あなた (PLAYER)';
     this.activeGameMode = this.settings.gameMode;
+    this.duelInfo = undefined;
     const startSp = this.pickSafeSpawnPoint(1, 0);
     this.playerPos.copy(startSp);
     this.playerVel.set(0, 0, 0);
@@ -3621,9 +3623,9 @@ export class FPSEngine {
     if (this.isMultiplayer) {
       if (attackerId !== 0 || !enemy.netId) return;
 
-      // Optimistically detect frontal guard shield deflection on remote MP players
+      // Optimistically detect frontal guard shield deflection on remote MP actors
       let blockedByRemoteGuard = false;
-      if (enemy.isRemotePlayer && enemy.netGuarding) {
+      if (enemy.netGuarding) {
         const dx = this.playerPos.x - enemy.pos.x;
         const dz = this.playerPos.z - enemy.pos.z;
         const len = Math.hypot(dx, dz);
@@ -4823,6 +4825,8 @@ export class FPSEngine {
       team2Score: this.team2Score,
       outcome,
       scoreboard: entries,
+      duelBotLevel: this.duelInfo?.botLevel,
+      duelMimicStyle: this.duelInfo?.mimicStyle,
     };
   }
 
@@ -4835,7 +4839,7 @@ export class FPSEngine {
 
     const { playerRank } = this.buildScoreboard();
     let outcome: MatchResultStats['outcome'] = 'victory';
-    if (this.activeGameMode === 'team_5v5') {
+    if (this.activeGameMode === 'team_5v5' || this.activeGameMode === 'duel') {
       if (this.team1Score > this.team2Score) outcome = 'victory';
       else if (this.team1Score < this.team2Score) outcome = 'defeat';
       else outcome = 'draw';
@@ -8588,6 +8592,7 @@ export class FPSEngine {
       bloodlustTimer: this.bloodlustTimer,
       blinkSpeedTimer: this.blinkSpeedTimer,
       phantomAmbushActive: this.phantomAmbushActive,
+      duelInfo: this.duelInfo,
     });
   }
 
@@ -8641,6 +8646,7 @@ export class FPSEngine {
     durationSec: number;
     spawn: { x: number; y: number; z: number; yaw: number };
     actors: MpNetActorState[];
+    duelInfo?: MpDuelInfo;
   }) {
     if (!this.isInMultiplayerRoom(opts.roomCode, opts.localPlayerId)) {
       this.startMultiplayerMatch(opts);
@@ -8651,6 +8657,7 @@ export class FPSEngine {
     this.localPlayerName = opts.localPlayerName;
     this.localPlayerTeam = opts.localTeam;
     this.activeGameMode = opts.mode;
+    this.duelInfo = opts.duelInfo;
 
     if (!this.mpUnsub) {
       this.mpUnsub = opts.client.subscribe((msg) => this.handleMpMessage(msg));
@@ -8693,6 +8700,7 @@ export class FPSEngine {
     durationSec: number;
     spawn: { x: number; y: number; z: number; yaw: number };
     actors: MpNetActorState[];
+    duelInfo?: MpDuelInfo;
   }) {
     soundEngine.unlock();
     this.stopMultiplayerMatch();
@@ -8708,6 +8716,7 @@ export class FPSEngine {
     this.localPlayerTeam = opts.localTeam;
     this.mpRoomCode = opts.roomCode;
     this.activeGameMode = opts.mode;
+    this.duelInfo = opts.duelInfo;
 
     this.playerPos.set(opts.spawn.x, opts.spawn.y, opts.spawn.z);
     this.playerVel.set(0, 0, 0);
@@ -8774,7 +8783,9 @@ export class FPSEngine {
     this.equipSlot(1, false);
 
     this.waveBanner =
-      opts.mode === 'team_5v5'
+      opts.mode === 'duel'
+        ? `ルーム ${opts.roomCode} · 1v1 適応デュエル`
+        : opts.mode === 'team_5v5'
         ? `ルーム ${opts.roomCode} · チーム戦 (${opts.localTeam === 1 ? 'BLUE' : 'RED'})`
         : `ルーム ${opts.roomCode} · デスマッチ`;
     this.waveBannerTimer = 3.2;
@@ -8794,6 +8805,7 @@ export class FPSEngine {
     this.mpClient = null;
     this.isMultiplayer = false;
     this.mpRoomCode = '';
+    this.duelInfo = undefined;
   }
 
   private syncMultiplayerActors(actors: MpNetActorState[]) {
@@ -8822,20 +8834,20 @@ export class FPSEngine {
       incomingIds.add(a.id);
       let existing = this.enemies.find((e) => e.netId === a.id);
 
-      const isAlly = this.activeGameMode === 'team_5v5' && a.team === this.localPlayerTeam;
-      const accentHex =
-        this.activeGameMode === 'team_5v5'
-          ? a.team === 1
-            ? '#38bdf8'
-            : '#ef4444'
-          : a.isBot
-          ? '#fb923c'
-          : '#facc15';
+      const isTeamColored = this.activeGameMode === 'team_5v5' || this.activeGameMode === 'duel';
+      const isAlly = isTeamColored && a.team === this.localPlayerTeam;
+      const accentHex = isTeamColored
+        ? a.team === 1
+          ? '#38bdf8'
+          : '#ef4444'
+        : a.isBot
+        ? '#fb923c'
+        : '#facc15';
 
       if (!existing) {
         const armorLoadout = a.armorLoadout ?? {};
         const rig = buildEnemyRig(a.archetype, this.textures.contactShadow, armorLoadout);
-        if (this.activeGameMode === 'team_5v5') {
+        if (isTeamColored) {
           const hex = a.team === 1 ? 0x38bdf8 : 0xef4444;
           rig.visorMat.color.setHex(hex);
           rig.visorMat.emissive.setHex(a.team === 1 ? 0x0284c7 : 0xdc2626);
@@ -8948,7 +8960,7 @@ export class FPSEngine {
         existing.netDisconnected = Boolean(a.isDisconnected);
 
         if (teamChanged) {
-          if (this.activeGameMode === 'team_5v5') {
+          if (isTeamColored) {
             const hex = a.team === 1 ? 0x38bdf8 : 0xef4444;
             existing.rig.visorMat.color.setHex(hex);
             existing.rig.visorMat.emissive.setHex(a.team === 1 ? 0x0284c7 : 0xdc2626);
@@ -9019,6 +9031,14 @@ export class FPSEngine {
       this.matchTimeRemaining = msg.matchTimeRemaining;
       this.team1Score = msg.team1Score;
       this.team2Score = msg.team2Score;
+      if (msg.duelInfo) {
+        const prevLv = this.duelInfo?.botLevel ?? 1;
+        this.duelInfo = msg.duelInfo;
+        if (msg.duelInfo.botLevel > prevLv) {
+          this.statusTip = `⚔ DUEL BOT 適応 Lv.${msg.duelInfo.botLevel}：${msg.duelInfo.mimicStyle}を学習！`;
+          this.statusTipTimer = 2.4;
+        }
+      }
       this.syncMultiplayerActors(msg.actors);
       return;
     }
@@ -9230,6 +9250,9 @@ export class FPSEngine {
 
     if (msg.type === 'match:hit_confirm') {
       if (msg.blocked) {
+        soundEngine.playGuardBlock();
+        this.statusTip = '🛡 正面ガードに防がれた！';
+        this.statusTipTimer = 0.9;
         return;
       }
       if (msg.killed) {
@@ -9276,6 +9299,9 @@ export class FPSEngine {
     if (msg.type === 'match:ended') {
       this.team1Score = msg.team1Score;
       this.team2Score = msg.team2Score;
+      if (msg.duelInfo) {
+        this.duelInfo = msg.duelInfo;
+      }
       this.syncMultiplayerActors(msg.actors);
       this.unlockPointer();
       this.mouseDownLeft = false;
@@ -9286,7 +9312,7 @@ export class FPSEngine {
 
       const { playerRank } = this.buildScoreboard();
       let outcome: MatchResultStats['outcome'] = 'victory';
-      if (this.activeGameMode === 'team_5v5') {
+      if (this.activeGameMode === 'team_5v5' || this.activeGameMode === 'duel') {
         const myScore = this.localPlayerTeam === 1 ? this.team1Score : this.team2Score;
         const oppScore = this.localPlayerTeam === 1 ? this.team2Score : this.team1Score;
         outcome = myScore > oppScore ? 'victory' : myScore < oppScore ? 'defeat' : 'draw';

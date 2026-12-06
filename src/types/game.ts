@@ -253,7 +253,7 @@ export interface DamageIndicator {
 
 export type TouchMode = 'auto' | 'on' | 'off';
 
-export type GameMode = 'wave' | 'team_5v5' | 'free_for_all';
+export type GameMode = 'wave' | 'team_5v5' | 'free_for_all' | 'duel';
 
 export type ArenaStageId = 'standard' | 'fortress' | 'open_plains' | 'sky_citadel';
 
@@ -286,7 +286,7 @@ export interface ControlSettings {
   touchButtonSizes: TouchButtonSizes; // 0.6 - 1.8 per button
   touchButtonPositions: TouchButtonPositions; // percentage offset
   botHpMatch: boolean; // True = AI bot has equal HP (150 EHP) as player for fair PvP
-  gameMode: GameMode; // 'wave' | 'team_5v5' | 'free_for_all'
+  gameMode: GameMode; // 'wave' | 'team_5v5' | 'free_for_all' | 'duel'
   stageId: ArenaStageId; // 'standard' | 'fortress' | 'open_plains' | 'sky_citadel'
   invertY: boolean;
   touchMode: TouchMode;
@@ -322,6 +322,8 @@ export interface MatchResultStats {
   scoreboard: ScoreboardEntry[];
   rewardDiamonds?: number;
   rewardSteel?: number;
+  duelBotLevel?: number;
+  duelMimicStyle?: string;
 }
 
 export interface HudSnapshot {
@@ -394,4 +396,12 @@ export interface HudSnapshot {
   bloodlustTimer?: number;
   blinkSpeedTimer?: number;
   phantomAmbushActive?: boolean;
+  duelInfo?: {
+    botLevel: number;
+    mimicStyle: string;
+    mimicWeaponId: string;
+    botScore: number;
+    botKills: number;
+    botDeaths: number;
+  };
 }

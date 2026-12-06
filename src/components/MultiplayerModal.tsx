@@ -273,7 +273,7 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                     {/* Mode */}
                     <div>
                       <div className="text-[11px] font-semibold text-slate-400 mb-1.5">対戦ルール</div>
-                      <div className="grid grid-cols-2 gap-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                         <button
                           type="button"
                           onClick={() => setCreateMode('team_5v5')}
@@ -303,6 +303,21 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                             <span>デスマッチ</span>
                           </div>
                           <div className="text-[10px] text-slate-400 mt-0.5">全員が敵の個人戦</div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setCreateMode('duel')}
+                          className={`p-2.5 rounded-lg border text-left transition-colors cursor-pointer ${
+                            createMode === 'duel'
+                              ? 'bg-rose-500/20 border-rose-400 text-white'
+                              : 'bg-slate-900/80 border-slate-700 text-slate-300'
+                          }`}
+                        >
+                          <div className="flex items-center gap-1.5 text-xs font-bold">
+                            <Bot className="w-3.5 h-3.5 text-rose-400" />
+                            <span>デュエル 1v1</span>
+                          </div>
+                          <div className="text-[10px] text-slate-400 mt-0.5">適応BOTと1対1</div>
                         </button>
                       </div>
                     </div>
@@ -338,31 +353,48 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                     </div>
 
                     {/* Bot Count */}
-                    <div>
-                      <div className="flex items-center justify-between text-[11px] mb-1.5">
-                        <span className="font-semibold text-slate-400 flex items-center gap-1">
-                          <Bot className="w-3.5 h-3.5 text-cyan-400" />
-                          追加するAIボット数
-                        </span>
-                        <span className="font-mono-num font-bold text-cyan-300">
-                          {createBotCount === 0 ? '0体 (プレイヤー同士のみ)' : `${createBotCount}体`}
-                        </span>
+                    {createMode === 'duel' ? (
+                      <div className="p-2.5 rounded-lg bg-rose-950/30 border border-rose-500/40 space-y-1">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="font-semibold text-rose-300 flex items-center gap-1">
+                            <Bot className="w-3.5 h-3.5 text-rose-400" />
+                            対戦相手AI
+                          </span>
+                          <span className="font-mono-num font-bold text-rose-200">
+                            1体固定 · 1v1 適応AI
+                          </span>
+                        </div>
+                        <p className="text-[10px] text-slate-300 leading-relaxed">
+                          あなたの使用武器・交戦距離・ジャンプ・ダッシュ・ガード・ステルスを試合中に学習し、同じ武装で模倣しながらLv.1→Lv.10へ強化されます。
+                        </p>
                       </div>
-                      <input
-                        type="range"
-                        min={0}
-                        max={9}
-                        step={1}
-                        value={createBotCount}
-                        onChange={(e) => setCreateBotCount(Number(e.target.value))}
-                        className="w-full accent-cyan-400 cursor-pointer"
-                      />
-                      <div className="flex justify-between text-[10px] text-slate-500 font-mono-num">
-                        <span>0 (PvPのみ)</span>
-                        <span>4</span>
-                        <span>9 (大混戦)</span>
+                    ) : (
+                      <div>
+                        <div className="flex items-center justify-between text-[11px] mb-1.5">
+                          <span className="font-semibold text-slate-400 flex items-center gap-1">
+                            <Bot className="w-3.5 h-3.5 text-cyan-400" />
+                            追加するAIボット数
+                          </span>
+                          <span className="font-mono-num font-bold text-cyan-300">
+                            {createBotCount === 0 ? '0体 (プレイヤー同士のみ)' : `${createBotCount}体`}
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={9}
+                          step={1}
+                          value={createBotCount}
+                          onChange={(e) => setCreateBotCount(Number(e.target.value))}
+                          className="w-full accent-cyan-400 cursor-pointer"
+                        />
+                        <div className="flex justify-between text-[10px] text-slate-500 font-mono-num">
+                          <span>0 (PvPのみ)</span>
+                          <span>4</span>
+                          <span>9 (大混戦)</span>
+                        </div>
                       </div>
-                    </div>
+                    )}
 
                     {/* Duration & Fair HP */}
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -401,7 +433,7 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                       onCreateRoom({
                         mode: createMode,
                         stageId: createStageId,
-                        botCount: createBotCount,
+                        botCount: createMode === 'duel' ? 1 : createBotCount,
                         durationSec: createDuration,
                         botHpMatch: createBotHpMatch,
                       })
@@ -512,19 +544,25 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-[11px] font-bold text-slate-400 mr-1">ルール:</span>
-                    {(['team_5v5', 'free_for_all'] as MpGameMode[]).map((m) => (
+                    {(['team_5v5', 'free_for_all', 'duel'] as MpGameMode[]).map((m) => (
                       <button
                         key={m}
                         type="button"
                         disabled={!isHost}
-                        onClick={() => onUpdateSettings({ mode: m })}
+                        onClick={() => onUpdateSettings({ mode: m, ...(m === 'duel' ? { botCount: 1 } : {}) })}
                         className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors ${
                           room.settings.mode === m
-                            ? 'bg-sky-500/20 border-sky-400 text-white'
+                            ? m === 'duel'
+                              ? 'bg-rose-500/20 border-rose-400 text-white'
+                              : 'bg-sky-500/20 border-sky-400 text-white'
                             : 'bg-slate-900 border-slate-700 text-slate-400'
                         } ${isHost ? 'cursor-pointer' : 'opacity-80 cursor-default'}`}
                       >
-                        {m === 'team_5v5' ? 'チーム戦 (BLUE vs RED)' : 'デスマッチ (全員敵)'}
+                        {m === 'team_5v5'
+                          ? 'チーム戦 (BLUE vs RED)'
+                          : m === 'duel'
+                          ? 'デュエル 1v1 (適応BOT)'
+                          : 'デスマッチ (全員敵)'}
                       </button>
                     ))}
                   </div>
@@ -533,7 +571,11 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                     <div className="flex items-center gap-2">
                       <Bot className="w-4 h-4 text-cyan-400" />
                       <span className="text-xs text-slate-300 font-semibold">BOT:</span>
-                      {isHost ? (
+                      {room.settings.mode === 'duel' ? (
+                        <span className="px-2 py-0.5 rounded bg-rose-500/20 border border-rose-400/40 text-xs font-mono-num font-bold text-rose-200">
+                          1体固定 (適応デュエルBOT)
+                        </span>
+                      ) : isHost ? (
                         <div className="flex items-center gap-1">
                           {[0, 2, 4, 6, 8].map((n) => (
                             <button
@@ -622,7 +664,79 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
               {/* Roster + Chat Grid */}
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
                 <div className="lg:col-span-2 space-y-3">
-                  {room.settings.mode === 'team_5v5' ? (
+                  {room.settings.mode === 'duel' ? (
+                    <div className="rounded-xl border border-rose-500/40 bg-[#0a101c] p-3.5 space-y-3">
+                      <div className="flex items-center justify-between pb-1.5 border-b border-slate-800">
+                        <span className="text-xs font-bold text-rose-300 flex items-center gap-1.5">
+                          <Bot className="w-4 h-4 text-rose-400" />
+                          1v1 適応デュエル対戦カード
+                        </span>
+                        <span className="text-[10px] font-mono-num text-slate-400">
+                          プレイヤー vs 模倣・学習BOT
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="rounded-xl border border-sky-500/40 bg-sky-950/20 p-3 space-y-2">
+                          <div className="text-xs font-bold text-sky-300 tracking-wider">
+                            CHALLENGER (BLUE)
+                          </div>
+                          {room.players.map((p) => (
+                            <div
+                              key={p.id}
+                              className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border text-xs ${
+                                p.id === localPlayerId
+                                  ? 'bg-amber-500/15 border-amber-400/60 text-white'
+                                  : 'bg-slate-900/85 border-slate-800 text-slate-200'
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5 font-bold truncate">
+                                  {p.isHost && <Crown className="w-3.5 h-3.5 text-amber-400 shrink-0" />}
+                                  <span className="truncate">
+                                    {p.name}
+                                    {p.id === localPlayerId ? ' (あなた)' : ''}
+                                  </span>
+                                </div>
+                                <div className="text-[10px] text-slate-400 truncate">
+                                  初期武装: {WEAPON_BY_ID[p.weaponId]?.jpName ?? p.weaponId}
+                                </div>
+                              </div>
+                              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-300 shrink-0">
+                                {p.isHost ? 'HOST' : p.ready ? 'READY' : '待機中'}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+
+                        <div className="rounded-xl border border-rose-500/45 bg-rose-950/25 p-3 space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-bold text-rose-300 tracking-wider">
+                              DUEL NEMESIS (RED)
+                            </span>
+                            <span className="px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-400/40 text-[10px] font-mono-num font-bold text-rose-200">
+                              Lv.1 → Lv.10
+                            </span>
+                          </div>
+                          <div className="p-2.5 rounded-lg bg-slate-900/80 border border-rose-500/30 space-y-1.5">
+                            <div className="flex items-center gap-2 text-xs font-bold text-white">
+                              <Bot className="w-4 h-4 text-rose-400 shrink-0" />
+                              <span>DUEL NEMESIS（適応AI）</span>
+                            </div>
+                            <p className="text-[11px] text-slate-300 leading-relaxed">
+                              あなたの装備武器・距離戦術・ジャンプ・ダッシュ・ガード・ステルスをリアルタイムで解析して模倣し、戦闘が続くほど精度と機動力が増します。
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+
+                      {room.players.length >= 2 && (
+                        <div className="px-2.5 py-1.5 rounded-lg bg-amber-500/15 border border-amber-400/40 text-[11px] text-amber-200">
+                          ※ 現在プレイヤーが2人以上入室しているため、1人部屋にするか他ルール（チーム戦／デスマッチ）をご選択ください。
+                        </div>
+                      )}
+                    </div>
+                  ) : room.settings.mode === 'team_5v5' ? (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       {([1, 2] as const).map((teamNum) => {
                         const isBlue = teamNum === 1;
@@ -844,7 +958,11 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
           <div className="px-4 py-3 sm:px-5 border-t border-slate-800 bg-[#090e18] flex flex-wrap items-center justify-between gap-2">
             <div className="text-xs text-slate-400">
               参加プレイヤー: <span className="font-mono-num font-bold text-white">{room.players.length}</span>人 ·
-              BOT: <span className="font-mono-num font-bold text-cyan-300">{room.settings.botCount}</span>体
+              BOT:{' '}
+              <span className="font-mono-num font-bold text-cyan-300">
+                {room.settings.mode === 'duel' ? 1 : room.settings.botCount}
+              </span>
+              体
             </div>
             {room.phase === 'playing' && onRejoinActiveMatch ? (
               <button

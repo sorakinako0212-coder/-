@@ -355,6 +355,11 @@ function parseInitialRoomCodeFromUrl(): string {
 }
 
 function computeMatchRewards(stats: MatchResultStats): { diamonds: number; steel: number } {
+  if (stats.gameMode === 'duel') {
+    if (stats.outcome === 'victory') return { diamonds: 15, steel: 45 };
+    if (stats.outcome === 'draw') return { diamonds: 6, steel: 22 };
+    return { diamonds: 3, steel: 12 };
+  }
   if (stats.gameMode === 'team_5v5') {
     if (stats.outcome === 'victory') return { diamonds: 12, steel: 40 };
     if (stats.outcome === 'draw') return { diamonds: 5, steel: 20 };
@@ -650,6 +655,7 @@ export default function App() {
               durationSec: msg.room.settings.durationSec,
               spawn: msg.spawn,
               actors: msg.actors,
+              duelInfo: msg.duelInfo,
             });
           } else {
             setKillFeed([]);
@@ -664,6 +670,7 @@ export default function App() {
               durationSec: msg.room.settings.durationSec,
               spawn: msg.spawn,
               actors: msg.actors,
+              duelInfo: msg.duelInfo,
             });
           }
         }

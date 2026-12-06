@@ -145,7 +145,13 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   const oppTeamLabel = (stats.localTeam ?? 1) === 1 ? 'RED' : 'BLUE';
 
   const heading =
-    stats.gameMode === 'team_5v5'
+    stats.gameMode === 'duel'
+      ? isVictory
+        ? 'DUEL 勝利！'
+        : isDraw
+        ? '引き分け (DRAW)'
+        : 'DUEL 敗北...'
+      : stats.gameMode === 'team_5v5'
       ? isVictory
         ? `${myTeamLabel} TEAM 勝利！`
         : isDraw
@@ -158,7 +164,9 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
       : '戦闘不能';
 
   const subHeading = stats.isMultiplayer
-    ? stats.gameMode === 'team_5v5'
+    ? stats.gameMode === 'duel'
+      ? `プライベートルーム ${stats.roomCode ?? ''} · 1v1 適応デュエル結果`
+      : stats.gameMode === 'team_5v5'
       ? `プライベートルーム ${stats.roomCode ?? ''} · チーム戦結果`
       : `プライベートルーム ${stats.roomCode ?? ''} · デスマッチ結果`
     : stats.gameMode === 'team_5v5'
@@ -195,20 +203,35 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
             </h2>
           </div>
 
-          {stats.gameMode === 'team_5v5' && (
+          {(stats.gameMode === 'team_5v5' || stats.gameMode === 'duel') && (
             <div className="flex items-center gap-3 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 font-mono-num">
               <div className="text-center">
-                <div className="text-[10px] text-sky-400 font-bold">BLUE</div>
+                <div className="text-[10px] text-sky-400 font-bold">
+                  {stats.gameMode === 'duel' ? 'YOU' : 'BLUE'}
+                </div>
                 <div className="text-lg font-bold text-sky-300">{stats.team1Score}</div>
               </div>
               <span className="text-slate-600 font-bold">-</span>
               <div className="text-center">
-                <div className="text-[10px] text-rose-400 font-bold">RED</div>
+                <div className="text-[10px] text-rose-400 font-bold">
+                  {stats.gameMode === 'duel' ? 'BOT' : 'RED'}
+                </div>
                 <div className="text-lg font-bold text-rose-300">{stats.team2Score}</div>
               </div>
             </div>
           )}
         </div>
+
+        {stats.gameMode === 'duel' && stats.duelBotLevel !== undefined && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-rose-950/25 border border-rose-500/35 text-xs">
+            <span className="font-mono-num font-bold text-rose-300">
+              最終BOT適応度: Lv.{stats.duelBotLevel}
+            </span>
+            <span className="text-slate-200 font-semibold">
+              学習戦術: {stats.duelMimicStyle ?? '均衡適応型'}
+            </span>
+          </div>
+        )}
 
         {/* Summary Metrics */}
         <div className="grid grid-cols-3 gap-3 py-2.5 border-y border-slate-800 text-center">
@@ -250,7 +273,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                 <tr>
                   <th className="py-2 px-2.5 font-semibold">順位</th>
                   <th className="py-2 px-2.5 font-semibold">プレイヤー</th>
-                  {stats.gameMode === 'team_5v5' && (
+                  {(stats.gameMode === 'team_5v5' || stats.gameMode === 'duel') && (
                     <th className="py-2 px-2 font-semibold">チーム</th>
                   )}
                   <th className="py-2 px-2 text-right font-semibold">K / D</th>
@@ -284,10 +307,16 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                         )}
                       </span>
                     </td>
-                    {stats.gameMode === 'team_5v5' && (
+                    {(stats.gameMode === 'team_5v5' || stats.gameMode === 'duel') && (
                       <td className="py-1.5 px-2">
                         <span className={row.team === 1 ? 'text-sky-400' : 'text-rose-400'}>
-                          {row.team === 1 ? 'BLUE' : 'RED'}
+                          {stats.gameMode === 'duel'
+                            ? row.team === 1
+                              ? 'YOU'
+                              : 'BOT'
+                            : row.team === 1
+                            ? 'BLUE'
+                            : 'RED'}
                         </span>
                       </td>
                     )}

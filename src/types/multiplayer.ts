@@ -1,8 +1,17 @@
 import type { ArenaStageId, ArmorLoadoutMap, EnemyArchetype } from './game.ts';
 
-export type MpGameMode = 'team_5v5' | 'free_for_all';
+export type MpGameMode = 'team_5v5' | 'free_for_all' | 'duel';
 
 export type MpRoomPhase = 'lobby' | 'playing' | 'ended';
+
+export interface MpDuelInfo {
+  botLevel: number;
+  mimicStyle: string;
+  mimicWeaponId: string;
+  botScore: number;
+  botKills: number;
+  botDeaths: number;
+}
 
 export interface MpRoomSettings {
   mode: MpGameMode;
@@ -221,6 +230,7 @@ export type MpServerMsg =
       localTeam: number;
       spawn: { x: number; y: number; z: number; yaw: number };
       actors: MpNetActorState[];
+      duelInfo?: MpDuelInfo;
     }
   | {
       type: 'match:tick';
@@ -228,6 +238,7 @@ export type MpServerMsg =
       team1Score: number;
       team2Score: number;
       actors: MpNetActorState[];
+      duelInfo?: MpDuelInfo;
     }
   | {
       type: 'match:you_damaged';
@@ -308,4 +319,5 @@ export type MpServerMsg =
       team1Score: number;
       team2Score: number;
       actors: MpNetActorState[];
+      duelInfo?: MpDuelInfo;
     };

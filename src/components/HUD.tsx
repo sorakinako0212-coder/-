@@ -64,7 +64,8 @@ export const HUD: React.FC<HUDProps> = ({
   const activeState = hud.slotStates[hud.activeSlot];
   const isNaginataSniper = activeWeapon.special === 'naginata_curse';
   const isSniperScoped = hud.isScoped && (hud.activeSlot === 6 || isNaginataSniper);
-  const isTimedMode = hud.gameMode === 'team_5v5' || hud.gameMode === 'free_for_all';
+  const isTimedMode = hud.gameMode !== 'wave';
+  const isTeamColoredMode = hud.gameMode === 'team_5v5' || hud.gameMode === 'duel';
   const localIsBlue = (hud.localTeam ?? 1) === 1;
 
   const spreadPx = 6 + Math.round(hud.spreadNorm * 22);
@@ -75,7 +76,7 @@ export const HUD: React.FC<HUDProps> = ({
   const playerEntry = hud.scoreboard.find((e) => e.isPlayer);
 
   return (
-    <div className="fixed inset-0 z-10 pointer-events-none select-none overflow-hidden">
+    <div className="fixed inset-0 z-20 pointer-events-none select-none overflow-hidden">
       {/* Screen Damage / Heal Edge Vignette */}
       {hud.damageFlash > 0.01 && (
         <div
@@ -657,7 +658,52 @@ export const HUD: React.FC<HUDProps> = ({
         <div className="fixed top-14 [@media(max-height:520px)]:top-1.5 lg:top-2 left-1/2 -translate-x-1/2 z-20 w-[96vw] sm:w-auto max-w-[600px] [@media(max-height:520px)]:max-w-[330px] sm:[@media(max-height:520px)]:max-w-[410px] pointer-events-none">
           <div className="rounded-xl bg-[#090d14]/90 border border-slate-700/80 px-3 py-1.5 [@media(max-height:520px)]:px-2 [@media(max-height:520px)]:py-1 shadow-xl">
             {/* Top Row: Match Score Summary + Timer */}
-            {hud.gameMode === 'team_5v5' ? (
+            {hud.gameMode === 'duel' ? (
+              <>
+                <div className="flex items-center justify-between gap-4 pb-1 border-b border-slate-800/90">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] font-bold text-sky-400">YOU</span>
+                    <span className="text-base md:text-lg font-display font-bold font-mono-num text-sky-300">
+                      {hud.score.toLocaleString()}
+                    </span>
+                    <span className="text-[10px] font-mono-num text-slate-400">
+                      ({hud.kills}K)
+                    </span>
+                  </div>
+                  <div
+                    className={`px-2.5 py-0.5 rounded font-mono-num font-bold text-sm md:text-base ${
+                      hud.matchTimeRemaining <= 30
+                        ? 'bg-rose-500/25 text-rose-300'
+                        : 'bg-slate-800/90 text-amber-300'
+                    }`}
+                  >
+                    {formatTimer(hud.matchTimeRemaining)}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] font-mono-num text-slate-400">
+                      ({hud.duelInfo?.botKills ?? 0}K)
+                    </span>
+                    <span className="text-base md:text-lg font-display font-bold font-mono-num text-rose-300">
+                      {(hud.duelInfo?.botScore ?? hud.team2Score).toLocaleString()}
+                    </span>
+                    <span className="text-[11px] font-bold text-rose-400">DUEL BOT</span>
+                  </div>
+                </div>
+                {hud.duelInfo && (
+                  <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-0.5 pt-1 text-[10px] md:text-[11px]">
+                    <span className="px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-400/50 text-rose-200 font-mono-num font-bold">
+                      適応 Lv.{hud.duelInfo.botLevel}
+                    </span>
+                    <span className="text-amber-300 font-semibold truncate max-w-[170px]">
+                      戦術: {hud.duelInfo.mimicStyle}
+                    </span>
+                    <span className="text-sky-300 font-semibold truncate max-w-[160px]">
+                      武装: {WEAPON_BY_ID[hud.duelInfo.mimicWeaponId]?.jpName ?? '解析中'}
+                    </span>
+                  </div>
+                )}
+              </>
+            ) : hud.gameMode === 'team_5v5' ? (
               <div className="flex items-center justify-between gap-4 pb-1 border-b border-slate-800/90">
                 <div className="flex items-center gap-2">
                   <span className="text-[11px] font-bold text-sky-400">
@@ -706,42 +752,44 @@ export const HUD: React.FC<HUDProps> = ({
               </div>
             )}
 
-            {/* Live Ranking Strip (Always visible at top edge) */}
-            <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 pt-1 text-[10px] md:text-[11px] font-mono-num">
-              {topEntries.map((entry, idx) => {
-                const rank = idx + 1;
-                const isTeam1 = hud.gameMode === 'team_5v5' && entry.team === 1;
-                const isTeam2 = hud.gameMode === 'team_5v5' && entry.team === 2;
-                return (
-                  <div
-                    key={entry.id}
-                    className={`flex items-center gap-1 px-1.5 py-0.5 rounded ${
-                      entry.isPlayer
-                        ? 'bg-amber-500/20 border border-amber-400/60 text-amber-200 font-bold'
-                        : isTeam1
-                        ? 'text-sky-300'
-                        : isTeam2
-                        ? 'text-rose-300'
-                        : 'text-slate-300'
-                    }`}
-                  >
-                    <span className="text-slate-400">#{rank}</span>
-                    <span className="max-w-[74px] truncate">
-                      {entry.isPlayer ? 'あなた' : entry.name}
-                    </span>
-                    <span className="font-bold text-white">{entry.score}</span>
-                  </div>
-                );
-              })}
+            {/* Live Ranking Strip (Always visible at top edge for Team/FFA) */}
+            {hud.gameMode !== 'duel' && (
+              <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 pt-1 text-[10px] md:text-[11px] font-mono-num">
+                {topEntries.map((entry, idx) => {
+                  const rank = idx + 1;
+                  const isTeam1 = hud.gameMode === 'team_5v5' && entry.team === 1;
+                  const isTeam2 = hud.gameMode === 'team_5v5' && entry.team === 2;
+                  return (
+                    <div
+                      key={entry.id}
+                      className={`flex items-center gap-1 px-1.5 py-0.5 rounded ${
+                        entry.isPlayer
+                          ? 'bg-amber-500/20 border border-amber-400/60 text-amber-200 font-bold'
+                          : isTeam1
+                          ? 'text-sky-300'
+                          : isTeam2
+                          ? 'text-rose-300'
+                          : 'text-slate-300'
+                      }`}
+                    >
+                      <span className="text-slate-400">#{rank}</span>
+                      <span className="max-w-[74px] truncate">
+                        {entry.isPlayer ? 'あなた' : entry.name}
+                      </span>
+                      <span className="font-bold text-white">{entry.score}</span>
+                    </div>
+                  );
+                })}
 
-              {!playerInTop && playerEntry && (
-                <div className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/60 text-amber-200 font-bold">
-                  <span>#{hud.playerRank}</span>
-                  <span>あなた</span>
-                  <span className="text-white">{playerEntry.score}</span>
-                </div>
-              )}
-            </div>
+                {!playerInTop && playerEntry && (
+                  <div className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/60 text-amber-200 font-bold">
+                    <span>#{hud.playerRank}</span>
+                    <span>あなた</span>
+                    <span className="text-white">{playerEntry.score}</span>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -815,13 +863,13 @@ export const HUD: React.FC<HUDProps> = ({
         <div className="fixed top-14 right-[max(0.5rem,env(safe-area-inset-right))] md:top-16 md:right-4 [@media(max-height:520px)]:top-12 flex flex-col items-end gap-1 pointer-events-none z-20">
           {killFeed.slice(-4).map((k) => {
             const killerColor =
-              hud.gameMode === 'team_5v5'
+              isTeamColoredMode
                 ? k.killerTeam === 1
                   ? 'text-sky-300'
                   : 'text-rose-300'
                 : 'text-amber-300';
             const victimColor =
-              hud.gameMode === 'team_5v5'
+              isTeamColoredMode
                 ? k.victimTeam === 1
                   ? 'text-sky-300'
                   : 'text-rose-300'
@@ -1016,9 +1064,10 @@ export const HUD: React.FC<HUDProps> = ({
 
       {/* Bottom-Center 6-Slot Weapon Equipment Dock */}
       <div
-        className={`fixed left-1/2 -translate-x-1/2 grid grid-cols-6 items-center rounded-xl bg-[#090d14]/92 border border-slate-700/80 pointer-events-auto z-20 ${
+        onPointerDown={(e) => e.stopPropagation()}
+        className={`fixed left-1/2 -translate-x-1/2 grid grid-cols-6 items-center rounded-xl bg-[#090d14]/92 border border-slate-700/80 pointer-events-auto touch-none z-20 ${
           touchActive
-            ? 'bottom-1.5 gap-1 p-1 w-auto max-w-[340px] sm:max-w-[390px]'
+            ? 'bottom-1.5 gap-1 p-1 w-auto max-w-[356px] sm:max-w-[408px]'
             : 'bottom-2 md:bottom-4 [@media(max-height:520px)]:bottom-1.5 md:flex gap-1 md:gap-1.5 p-1 md:p-1.5 w-[96vw] md:w-auto max-w-[96vw] [@media(max-height:520px)]:max-w-[420px]'
         }`}
       >
@@ -1035,10 +1084,20 @@ export const HUD: React.FC<HUDProps> = ({
             <button
               key={slot}
               type="button"
-              onClick={() => onSelectSlot(slot)}
-              className={`relative flex flex-col justify-between rounded-lg text-left transition-colors cursor-pointer touch-manipulation ${
+              onPointerDown={(e) => {
+                if (e.pointerType === 'mouse' && e.button !== 0) return;
+                e.stopPropagation();
+                e.preventDefault();
+                onSelectSlot(slot);
+              }}
+              onClick={(e) => {
+                if (e.detail === 0) {
+                  onSelectSlot(slot);
+                }
+              }}
+              className={`relative flex flex-col justify-between rounded-lg text-left transition-colors cursor-pointer touch-none ${
                 touchActive
-                  ? 'px-1.5 py-1 min-h-[38px] min-w-[48px] sm:min-w-[56px]'
+                  ? 'px-1.5 py-1 min-h-[42px] min-w-[50px] sm:min-w-[58px]'
                   : 'px-1.5 md:px-2.5 py-1.5 min-h-[46px] [@media(max-height:520px)]:min-h-[38px] [@media(max-height:520px)]:py-1 md:min-w-[112px] [@media(max-height:520px)]:min-w-[54px]'
               } ${
                 isElectrified
