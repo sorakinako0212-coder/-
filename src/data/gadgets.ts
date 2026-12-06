@@ -37,6 +37,31 @@ export const GADGET_CATEGORY_META: GadgetCategoryMeta[] = [
     label: '支援ビーコン',
     desc: '範囲内の回復や火力バフを行う戦術フィールド',
   },
+  {
+    category: 'blink_step',
+    label: '瞬間位相ワープ',
+    desc: '前方へ瞬間転移し無敵回避＋到着衝撃波を放つ',
+  },
+  {
+    category: 'gravity_vortex',
+    label: '重力ブラックホール',
+    desc: '敵を吸引拘束し連続圧殺＆爆発させる特異点弾',
+  },
+  {
+    category: 'emp_pulse',
+    label: '広域EMPパルス',
+    desc: '周囲の敵にスタン・帯電・攻撃弱体＆敵弾消去',
+  },
+  {
+    category: 'vampiric_stim',
+    label: '暴走吸血インジェクター',
+    desc: '即回復＆即リロード＋火力・速度・吸血強化',
+  },
+  {
+    category: 'phantom_cloak',
+    label: '光学迷彩ヴェール',
+    desc: '任意発動の完全透明化＋移動UP＋初撃45%強化',
+  },
 ];
 
 export const GADGETS: GadgetDef[] = [
@@ -290,6 +315,121 @@ export const GADGETS: GadgetDef[] = [
     traitLabel: '攻撃力+35% & 装填+35% & 毎秒HP+24/盾+20',
     description:
       '最高峰の戦術支援コアを展開。範囲内でHP・シールドを強力に再生しつつ、全武器の攻撃力と装填速度を+35%増幅する。',
+  },
+
+  // =====================================================
+  // 7. 瞬間位相ワープ (Phase Blink Core)
+  // =====================================================
+  {
+    id: 'gadget_phase_blink',
+    category: 'blink_step',
+    name: 'PHASE BLINK CORE',
+    jpName: '瞬間位相ワープ装置',
+    rank: 3,
+    diamondCost: 15,
+    steelCost: 50,
+    cooldown: 10,
+    duration: 2.5,
+    damage: 65,
+    radius: 4.5,
+    hp: 14,
+    primaryColor: '#0c4a6e',
+    accentColor: '#38bdf8',
+    traitLabel: '14m瞬間転移 · 0.85s無敵 + 衝撃波65ダメ',
+    description:
+      '視線方向へ最大14m瞬時に空間転移する量子ステップ装置。転移時に0.85秒無敵＆到着地点4.5mに衝撃波を放ち、2.5秒間移動速度+40%。',
+  },
+
+  // =====================================================
+  // 8. 重力ブラックホール (Singularity Vortex Bomb)
+  // =====================================================
+  {
+    id: 'gadget_singularity',
+    category: 'gravity_vortex',
+    name: 'SINGULARITY VORTEX BOMB',
+    jpName: '重力特異点ブラックホール弾',
+    rank: 4,
+    diamondCost: 23,
+    steelCost: 76,
+    cooldown: 18,
+    duration: 4.2,
+    damage: 145,
+    radius: 9.5,
+    hp: 1,
+    primaryColor: '#1e1b4b',
+    accentColor: '#a855f7',
+    traitLabel: '9.5m強吸引渦(4.2s) · 持続圧殺 + 大爆発145',
+    description:
+      '着弾地点に人工ブラックホールを4.2秒間生成。半径9.5mの敵を中央へ強制吸引し続けながら継続ダメージを与え、消滅時に大爆発を起こす。',
+  },
+
+  // =====================================================
+  // 9. 広域EMPジャミング波 (Neural EMP Shockwave)
+  // =====================================================
+  {
+    id: 'gadget_emp_pulse',
+    category: 'emp_pulse',
+    name: 'NEURAL EMP SHOCKWAVE',
+    jpName: '広域EMP・ジャミング波',
+    rank: 3,
+    diamondCost: 14,
+    steelCost: 48,
+    cooldown: 15,
+    duration: 3.5,
+    damage: 95,
+    radius: 12.5,
+    hp: 1,
+    primaryColor: '#172554',
+    accentColor: '#facc15',
+    traitLabel: '周囲12.5m一斉スタン/帯電/弱体 + 敵弾消去',
+    description:
+      '自身を中心に高圧EMPドームを展開。周囲の敵弾をすべて消滅させ、半径12.5mの敵へ95ダメ＋スタン＋武器帯電＋攻撃力半減を同時に叩き込む。',
+  },
+
+  // =====================================================
+  // 10. 暴走吸血インジェクター (Bloodlust Overstim)
+  // =====================================================
+  {
+    id: 'gadget_bloodlust_stim',
+    category: 'vampiric_stim',
+    name: 'BLOODLUST OVERSTIM',
+    jpName: '暴走吸血インジェクター',
+    rank: 4,
+    diamondCost: 22,
+    steelCost: 74,
+    cooldown: 19,
+    duration: 7.0,
+    damage: 0,
+    radius: 0,
+    hp: 55,
+    primaryColor: '#450a0a',
+    accentColor: '#fb7185',
+    traitLabel: '即時HP+55/盾+35 & 即装填 · 7s火力+28%/吸血25%',
+    description:
+      '戦闘興奮ナノ剤を一気に注入。HP55＆シールド35即時回復＋所持武器を即座にリロードし、7秒間「火力+28%・速度+28%・装填+30%・与ダメ25%吸血」を得る。',
+  },
+
+  // =====================================================
+  // 11. 光学迷彩ヴェール (Phantom Stealth Veil)
+  // =====================================================
+  {
+    id: 'gadget_phantom_cloak',
+    category: 'phantom_cloak',
+    name: 'PHANTOM STEALTH VEIL',
+    jpName: '完全光学迷彩ヴェール',
+    rank: 5,
+    diamondCost: 34,
+    steelCost: 115,
+    cooldown: 20,
+    duration: 5.0,
+    damage: 0,
+    radius: 0,
+    hp: 25,
+    primaryColor: '#09090b',
+    accentColor: '#e879f9',
+    traitLabel: '5s完全透明ステルス + 速度+25% + 次撃火力+45%',
+    description:
+      '任意のタイミングで完全光学迷彩を発動し、敵のロックと照準を完全解除。5秒間移動速度+25%＆シールド+25を得て、次の最初の一撃に+45%の奇襲火力を乗せる。',
   },
 ];
 

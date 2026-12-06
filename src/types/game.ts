@@ -142,6 +142,8 @@ export interface ArmorStatBonus {
   bonusHp?: number; // flat max HP increase
   bonusShield?: number; // flat max Shield increase
   reloadPct?: number; // e.g., 20 => +20% reload speed
+  statusImmune?: boolean; // Complete status effect immunity
+  doubleJump?: boolean; // Unlocks mid-air double jump
 }
 
 export interface ArmorDef {
@@ -175,6 +177,8 @@ export interface ArmorBonusTotals {
   reloadSpeedMult: number;
   bonusHp: number;
   bonusShield: number;
+  statusImmune: boolean;
+  doubleJump: boolean;
 }
 
 export interface PlayerCurrency {
@@ -190,7 +194,12 @@ export type GadgetCategory =
   | 'deploy_shield'
   | 'homing_missile'
   | 'mine'
-  | 'beacon';
+  | 'beacon'
+  | 'blink_step'
+  | 'gravity_vortex'
+  | 'emp_pulse'
+  | 'vampiric_stim'
+  | 'phantom_cloak';
 
 export interface GadgetDef {
   id: string;
@@ -246,6 +255,8 @@ export type TouchMode = 'auto' | 'on' | 'off';
 
 export type GameMode = 'wave' | 'team_5v5' | 'free_for_all';
 
+export type ArenaStageId = 'standard' | 'fortress' | 'open_plains' | 'sky_citadel';
+
 export type TouchButtonKey =
   | 'stick'
   | 'fire'
@@ -276,6 +287,7 @@ export interface ControlSettings {
   touchButtonPositions: TouchButtonPositions; // percentage offset
   botHpMatch: boolean; // True = AI bot has equal HP (150 EHP) as player for fair PvP
   gameMode: GameMode; // 'wave' | 'team_5v5' | 'free_for_all'
+  stageId: ArenaStageId; // 'standard' | 'fortress' | 'open_plains' | 'sky_citadel'
   invertY: boolean;
   touchMode: TouchMode;
 }
@@ -295,6 +307,7 @@ export interface ScoreboardEntry {
 
 export interface MatchResultStats {
   gameMode: GameMode;
+  stageId?: ArenaStageId;
   isMultiplayer?: boolean;
   roomCode?: string;
   localTeam?: number;
@@ -328,6 +341,7 @@ export interface HudSnapshot {
   activeSlot: WeaponSlotId;
   slotStates: Record<WeaponSlotId, SlotAmmoState>;
   gameMode: GameMode;
+  stageId?: ArenaStageId;
   isMultiplayer?: boolean;
   localTeam?: number;
   roomCode?: string;
@@ -375,4 +389,9 @@ export interface HudSnapshot {
   dlxxxviRevivePending?: boolean;
   softBlindTimer?: number;
   prototypeSetEquipped?: boolean;
+  statusImmune?: boolean;
+  doubleJumpEnabled?: boolean;
+  bloodlustTimer?: number;
+  blinkSpeedTimer?: number;
+  phantomAmbushActive?: boolean;
 }

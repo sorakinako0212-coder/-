@@ -1,4 +1,4 @@
-import type { ArmorLoadoutMap, EnemyArchetype } from './game.ts';
+import type { ArenaStageId, ArmorLoadoutMap, EnemyArchetype } from './game.ts';
 
 export type MpGameMode = 'team_5v5' | 'free_for_all';
 
@@ -6,6 +6,7 @@ export type MpRoomPhase = 'lobby' | 'playing' | 'ended';
 
 export interface MpRoomSettings {
   mode: MpGameMode;
+  stageId?: ArenaStageId;
   botCount: number; // 0..9 (0 = Players only)
   durationSec: number; // 120 | 180 | 300
   botHpMatch: boolean;
@@ -161,6 +162,9 @@ export type MpClientMsg =
       shieldDelta: number;
     }
   | {
+      type: 'player:fall_void';
+    }
+  | {
       type: 'combat:attack';
       targetId: string;
       damage: number;
@@ -280,6 +284,7 @@ export type MpServerMsg =
       attackerName: string;
       attackerX: number;
       attackerZ: number;
+      reflectDamage?: number;
     }
   | {
       type: 'match:hit_confirm';

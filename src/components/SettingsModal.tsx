@@ -20,6 +20,7 @@ import {
   TouchButtonPositions,
   TouchMode,
 } from '../types/game';
+import { ARENA_STAGES } from '../data/arenaLayout';
 
 interface SettingsModalProps {
   settings: ControlSettings;
@@ -207,6 +208,36 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   >
                     <div className="text-xs font-bold truncate">{m.label}</div>
                     <div className="text-[10px] sm:text-[11px] text-slate-400 mt-0.5 truncate">{m.sub}</div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Stage Selection */}
+          <div className="space-y-2 pt-2 border-t border-slate-800">
+            <div className="text-sm font-semibold text-slate-100">戦闘ステージ</div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {ARENA_STAGES.map((st) => {
+                const active = settings.stageId === st.id;
+                return (
+                  <button
+                    key={st.id}
+                    type="button"
+                    onClick={() => update('stageId', st.id)}
+                    className={`min-h-[52px] px-2.5 py-2 rounded-lg text-left border transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-sky-500/20 border-sky-400 text-white'
+                        : 'bg-slate-900 border-slate-800 text-slate-300 hover:border-slate-600'
+                    }`}
+                  >
+                    <div className="text-xs font-bold truncate">{st.jpName}</div>
+                    <div
+                      className="text-[10px] font-semibold mt-0.5 truncate"
+                      style={{ color: st.accentColor }}
+                    >
+                      {st.badge}
+                    </div>
                   </button>
                 );
               })}

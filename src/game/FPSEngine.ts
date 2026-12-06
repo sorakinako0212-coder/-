@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
+  ArenaStageId,
   ArmorBonusTotals,
   ArmorLoadoutMap,
   ControlSettings,
@@ -127,6 +128,9 @@ interface EnemyEntity {
   netDisconnected?: boolean;
   walkPhase?: number;
   nameplate?: ActorNameplate;
+  lastAttackerId?: number;
+  lastAttackerTeam?: number;
+  lastDamagedAt?: number;
 }
 
 interface ProjectileEntity {
@@ -149,6 +153,7 @@ interface ProjectileEntity {
   homingTurnRate?: number;
   trailAccum?: number;
   prevTrailPos?: THREE.Vector3;
+  weaponId?: string;
 }
 
 interface VortexEntity {
@@ -161,6 +166,10 @@ interface VortexEntity {
   radius: number;
   color: THREE.Color;
   mesh: THREE.Mesh;
+  weaponId?: string;
+  pullStrength?: number;
+  tickDmg?: number;
+  tickTimer?: number;
 }
 
 interface TracerBeam {
@@ -294,6 +303,7 @@ export class FPSEngine {
   private isGrounded = true;
   private coyoteTimer = 0;
   private jumpBufferTimer = 0;
+  private airJumpsLeft = 0;
   private hp = 100;
   private maxHp = 100;
   private shield = 50;
@@ -381,8 +391,12 @@ export class FPSEngine {
   private crowDashDamageMult = 1;
   private dlxxxviReviveCooldown = 0;
   private dlxxxviRevivePending = false;
+  private dlxxxviVoidFallRevive = false;
+  private mpVoidFallSent = false;
+  private lastPlayerDamagerId = -1;
+  private lastPlayerDamagerTeam = 2;
+  private lastPlayerDamagerAt = 0;
   private playerSoftBlindTimer = 0;
-  private prototypeSetHealCooldown = 0;
   private grappleTimer = 0;
   private grappleExtendTimer = 0;
   private grappleExtendDuration = 0.14;
@@ -467,6 +481,10 @@ export class FPSEngine {
   private orbitShieldPulseRadius = 0;
   private orbitShieldGroup: THREE.Group | null = null;
   private overdriveTimer = 0;
+  private blinkSpeedTimer = 0;
+  private bloodlustTimer = 0;
+  private phantomSpeedTimer = 0;
+  private phantomAmbushActive = false;
 
   // Shared projectile/fx geometries & materials
   private projSphereGeo = new THREE.SphereGeometry(0.2, 8, 8);
@@ -635,11 +653,13 @@ export class FPSEngine {
     const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.65);
     rimLight.position.set(-40, 24, -36);
     this.scene.add(rimLight);
+    this.rimLight = rimLight;
 
     // Procedural Textures & Arena
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
     this.textures = createProceduralTextures(maxAniso);
-    this.arena = buildArena(this.textures);
+    this.arena = buildArena(this.textures, this.settings.stageId);
+    this.applyArenaAtmosphere();
     this.scene.add(this.arena.group);
 
     // Pooled Instanced Particle System (single draw call)
@@ -758,10 +778,12 @@ export class FPSEngine {
   }
 
   private getStatusResistScale(): number {
+    if (this.armorBonuses.statusImmune) return 0;
     return this.getWeaponSetBonuses().sakuraResist ? 0.3 : 1.0;
   }
 
   private applyPlayerBurn(duration: number, dps: number, ownerId: number, ownerTeam: number) {
+    if (this.armorBonuses.statusImmune) return;
     const scale = this.getStatusResistScale();
     this.playerBurnTimer = Math.max(this.playerBurnTimer, duration * scale);
     this.playerBurnDps = Math.max(1, dps * scale);
@@ -770,6 +792,7 @@ export class FPSEngine {
   }
 
   private applyPlayerBleed(duration: number, dps: number, ownerId: number, ownerTeam: number) {
+    if (this.armorBonuses.statusImmune) return;
     const scale = this.getStatusResistScale();
     this.playerBleedTimer = Math.max(this.playerBleedTimer, duration * scale);
     this.playerBleedDps = Math.max(1, dps * scale);
@@ -778,29 +801,61 @@ export class FPSEngine {
   }
 
   private applyPlayerBlind(duration: number) {
+    if (this.armorBonuses.statusImmune) return;
     this.playerBlindTimer = Math.max(this.playerBlindTimer, duration * this.getStatusResistScale());
   }
 
   private applyPlayerSlow(duration: number) {
+    if (this.armorBonuses.statusImmune) return;
     this.playerSlowTimer = Math.max(this.playerSlowTimer, duration * this.getStatusResistScale());
   }
 
   private applyPlayerNoJump(duration: number) {
+    if (this.armorBonuses.statusImmune) return;
     this.playerNoJumpTimer = Math.max(this.playerNoJumpTimer, duration * this.getStatusResistScale());
   }
 
   private applyPlayerSensDown(duration: number) {
+    if (this.armorBonuses.statusImmune) return;
     this.playerSensDownTimer = Math.max(this.playerSensDownTimer, duration * this.getStatusResistScale());
   }
 
   private applyPlayerWeak(duration: number, rawMult: number) {
+    if (this.armorBonuses.statusImmune) return;
     const scale = this.getStatusResistScale();
     const effectiveMult = 1 - (1 - rawMult) * scale;
     this.playerWeakTimer = Math.max(this.playerWeakTimer, duration * scale);
     this.playerWeakMult = Math.min(this.playerWeakMult, effectiveMult);
   }
 
+  private rimLight!: THREE.DirectionalLight;
+
+  private applyArenaAtmosphere() {
+    this.scene.background = new THREE.Color(this.arena.skyBgHex);
+    this.scene.fog = new THREE.FogExp2(this.arena.fogHex, this.arena.fogDensity);
+    if (this.rimLight) {
+      this.rimLight.color.setHex(this.arena.rimLightHex);
+    }
+  }
+
+  public setStage(stageId: ArenaStageId) {
+    if (this.arena && this.arena.stageId === stageId) return;
+    if (this.arena) {
+      this.scene.remove(this.arena.group);
+      this.arena.dispose();
+    }
+    this.arena = buildArena(this.textures, stageId);
+    this.scene.add(this.arena.group);
+    this.applyArenaAtmosphere();
+    this.createPickups();
+  }
+
   private createPickups() {
+    for (const pk of this.pickups) {
+      this.scene.remove(pk.mesh);
+      this.disposeObjectTree(pk.mesh);
+    }
+    this.pickups = [];
     this.arena.pickupSpots.forEach((spot, idx) => {
       const kind: 'health' | 'ammo' = idx % 2 === 0 ? 'health' : 'ammo';
       const g = new THREE.Group();
@@ -834,14 +889,19 @@ export class FPSEngine {
     soundEngine.unlock();
     this.stopMultiplayerMatch();
     this.clearCombatEntities();
+    this.setStage(this.settings.stageId);
     this.isMultiplayer = false;
     this.localPlayerTeam = 1;
     this.localPlayerName = 'あなた (PLAYER)';
     this.activeGameMode = this.settings.gameMode;
-    this.playerPos.set(0, 0, 28);
+    const startSp = this.pickSafeSpawnPoint(1, 0);
+    this.playerPos.copy(startSp);
     this.playerVel.set(0, 0, 0);
-    this.yaw = 0;
+    this.yaw = Math.atan2(-startSp.x, -startSp.z);
     this.pitch = 0;
+    this.dlxxxviVoidFallRevive = false;
+    this.mpVoidFallSent = false;
+    this.lastPlayerDamagerId = -1;
     this.hp = this.maxHp;
     this.shield = this.maxShield;
     this.dashCooldown = 0;
@@ -874,7 +934,11 @@ export class FPSEngine {
     this.dlxxxviReviveCooldown = 0;
     this.dlxxxviRevivePending = false;
     this.playerSoftBlindTimer = 0;
-    this.prototypeSetHealCooldown = 0;
+    this.airJumpsLeft = this.armorBonuses.doubleJump ? 1 : 0;
+    this.blinkSpeedTimer = 0;
+    this.bloodlustTimer = 0;
+    this.phantomSpeedTimer = 0;
+    this.phantomAmbushActive = false;
     this.grappleTimer = 0;
     this.grappleExtendTimer = 0;
     this.grappleTargetEnemy = null;
@@ -962,6 +1026,9 @@ export class FPSEngine {
 
   public updateSettings(next: ControlSettings) {
     this.settings = { ...next };
+    if (!this.isMultiplayer && next.stageId && this.arena && next.stageId !== this.arena.stageId) {
+      this.setStage(next.stageId);
+    }
   }
 
   public updateArmorLoadout(next: ArmorLoadoutMap) {
@@ -980,7 +1047,23 @@ export class FPSEngine {
     if (shieldGain > 0) this.shield = Math.min(this.maxShield, this.shield + shieldGain);
     else this.shield = Math.min(this.maxShield, this.shield);
 
-    if (this.callbacks && this.slotStates) {
+    if (this.armorBonuses.statusImmune) {
+      this.playerBurnTimer = 0;
+      this.playerBleedTimer = 0;
+      this.playerBlindTimer = 0;
+      this.playerSoftBlindTimer = 0;
+      this.playerSlowTimer = 0;
+      this.playerNoJumpTimer = 0;
+      this.playerSensDownTimer = 0;
+      this.playerWeakTimer = 0;
+      this.playerWeakMult = 1;
+      this.clearPlayerElectrified();
+    }
+    if (this.isGrounded) {
+      this.airJumpsLeft = this.armorBonuses.doubleJump ? 1 : 0;
+    }
+
+    if (this.callbacks && this.slotStates && this.arena) {
       this.pushHudSnapshot();
     }
   }
@@ -993,7 +1076,7 @@ export class FPSEngine {
       }
     });
     this.gadgetLoadout = { ...next };
-    if (this.callbacks && this.slotStates) {
+    if (this.callbacks && this.slotStates && this.arena) {
       this.pushHudSnapshot();
     }
   }
@@ -1238,6 +1321,10 @@ export class FPSEngine {
     }
     this.orbitShieldTimer = 0;
     this.overdriveTimer = 0;
+    this.blinkSpeedTimer = 0;
+    this.bloodlustTimer = 0;
+    this.phantomSpeedTimer = 0;
+    this.phantomAmbushActive = false;
 
     this.pendingSpawns = [];
   }
@@ -1296,11 +1383,14 @@ export class FPSEngine {
       }
     }
 
-    return new THREE.Vector3(
-      bestSpot.x + (Math.random() - 0.5) * 3.5,
-      bestSpot.y,
-      bestSpot.z + (Math.random() - 0.5) * 3.5,
-    );
+    const jitterRange = this.arena.hasSolidGround ? 3.4 : 1.5;
+    const jx = bestSpot.x + (Math.random() - 0.5) * jitterRange;
+    const jz = bestSpot.z + (Math.random() - 0.5) * jitterRange;
+    const fy = this.arena.getFloorHeight(jx, jz, bestSpot.y + 1.0);
+    if (!this.arena.hasSolidGround && fy < -100) {
+      return new THREE.Vector3(bestSpot.x, bestSpot.y, bestSpot.z);
+    }
+    return new THREE.Vector3(jx, fy, jz);
   }
 
   private startWave(waveNum: number) {
@@ -2199,6 +2289,8 @@ export class FPSEngine {
         const dest = hit.point.clone();
         if (worldNormal.y > 0.6) {
           dest.y = hit.point.y + 0.22;
+        } else if (worldNormal.y < -0.5) {
+          dest.y = Math.max(0, Math.min(this.arena.ceilingY - 2.15, hit.point.y - 2.15));
         } else {
           dest.addScaledVector(worldNormal, 1.05);
           dest.y = Math.max(0, hit.point.y - 0.65);
@@ -2258,7 +2350,7 @@ export class FPSEngine {
           airDest.x = (airDest.x / d) * maxR;
           airDest.z = (airDest.z / d) * maxR;
         }
-        airDest.y = THREE.MathUtils.clamp(airDest.y, 0.5, 42);
+        airDest.y = THREE.MathUtils.clamp(airDest.y, 0.5, this.arena.ceilingY - 2.15);
 
         this.grappleTargetEnemy = null;
         this.grappleIsEnemyRush = false;
@@ -2910,7 +3002,8 @@ export class FPSEngine {
     const power = THREE.MathUtils.clamp((this.weaponChargeTime - 0.35) / 0.65, 0, 1);
     const odMult = this.overdriveTimer > 0 ? 1.35 : 1.0;
     const weakMult = this.playerWeakTimer > 0 ? this.playerWeakMult : 1.0;
-    const tickLaserDmg = 46 + 26 * power;
+    const tickLaserDmg = 115 + 75 * power;
+    const laserRange = Math.max(w.range, 450);
     const pulseWave = 1 + Math.sin(performance.now() * 0.035) * 0.14;
 
     const prongOrigins = [leftMuzzle, centerMuzzle, rightMuzzle];
@@ -2923,10 +3016,10 @@ export class FPSEngine {
       _dir.copy(camForward).addScaledVector(camRight, yawOffset).normalize();
 
       _raycaster.set(this.camera.position, _dir);
-      _raycaster.far = w.range;
+      _raycaster.far = laserRange;
 
       const worldHits = _raycaster.intersectObjects(this.arena.obstacleMeshes, false);
-      const wallDist = worldHits.length > 0 ? worldHits[0].distance : w.range;
+      const wallDist = worldHits.length > 0 ? worldHits[0].distance : laserRange;
       const enemyHits = _raycaster.intersectObjects(hitMeshes, false);
 
       let endPoint = _v1.copy(this.camera.position).addScaledVector(_dir, wallDist);
@@ -3510,6 +3603,21 @@ export class FPSEngine {
   ) {
     if (enemy.isDead || enemy.hp <= 0 || enemy.invulnTimer > 0) return;
 
+    enemy.lastAttackerId = attackerId;
+    enemy.lastAttackerTeam = attackerTeam;
+    enemy.lastDamagedAt = performance.now();
+
+    const isPlayerWeaponHit = attackerId === 0 && !this.mpDamageWeaponOverride;
+    if (isPlayerWeaponHit && this.bloodlustTimer > 0) {
+      amount = Math.round(amount * 1.28);
+    }
+    if (isPlayerWeaponHit && this.phantomAmbushActive) {
+      this.phantomAmbushActive = false;
+      amount = Math.round(amount * 1.45);
+      this.statusTip = '👻 光学迷彩奇襲：ダメージ+45%！';
+      this.statusTipTimer = 1.2;
+    }
+
     if (this.isMultiplayer) {
       if (attackerId !== 0 || !enemy.netId) return;
 
@@ -3549,7 +3657,12 @@ export class FPSEngine {
         this.hitmarkerKind = isCrit ? 'crit' : 'normal';
         this.hitmarkerTimer = 0.16;
         soundEngine.playHitmarker(isCrit, false);
-        this.triggerPrototypeSetLifesteal();
+        if (attackerId === 0 && this.bloodlustTimer > 0) {
+          const leech = Math.max(1, Math.round(amount * 0.25));
+          this.hp = Math.min(this.maxHp, this.hp + leech);
+          this.healFlash = Math.max(this.healFlash, 0.24);
+          this.mpHealAccumHp += leech;
+        }
         if (special === 'crimson_lightning') {
           _v2.set(enemy.pos.x, enemy.pos.y + enemy.rig.height * 0.65, enemy.pos.z);
           this.spawnParticles(_v2, 8, new THREE.Color(0xdc2626), 6.5);
@@ -3657,28 +3770,15 @@ export class FPSEngine {
       this.hitmarkerKind = killed ? 'kill' : isCrit ? 'crit' : 'normal';
       this.hitmarkerTimer = 0.16;
       soundEngine.playHitmarker(isCrit, killed);
-      this.triggerPrototypeSetLifesteal();
+      if (this.bloodlustTimer > 0) {
+        const leech = Math.max(1, Math.round(amount * 0.25));
+        this.hp = Math.min(this.maxHp, this.hp + leech);
+        this.healFlash = Math.max(this.healFlash, 0.24);
+      }
     }
 
     if (killed) {
       this.handleEnemyKilled(enemy, attackerId, attackerTeam, isCrit);
-    }
-  }
-
-  private triggerPrototypeSetLifesteal() {
-    if (
-      this.playerRespawnTimer > 0 ||
-      this.prototypeSetHealCooldown > 0 ||
-      !this.getWeaponSetBonuses().prototypeResonance
-    ) {
-      return;
-    }
-    this.prototypeSetHealCooldown = 0.28;
-    const healAmt = 36;
-    this.hp = Math.min(this.maxHp, this.hp + healAmt);
-    this.healFlash = Math.max(this.healFlash, 0.36);
-    if (this.isMultiplayer) {
-      this.mpHealAccumHp += healAmt;
     }
   }
 
@@ -3853,7 +3953,7 @@ export class FPSEngine {
     if (this.phase !== 'playing' || this.playerRespawnTimer > 0) return;
     if (this.guardTimer > 0 || this.guardCooldown > 0) return;
     soundEngine.unlock();
-    this.guardTimer = 1.5;
+    this.guardTimer = 1.5 + (this.getWeaponSetBonuses().prototypeResonance ? 1.0 : 0);
     this.guardBlockedCount = 0;
     this.guardBlockFlash = 0.45;
     this.weaponChargeTime = 0;
@@ -3872,7 +3972,7 @@ export class FPSEngine {
     this.pushHudSnapshot();
   }
 
-  private onFrontalGuardBlocked(attackerPos?: THREE.Vector3) {
+  private onFrontalGuardBlocked(attackerPos?: THREE.Vector3, blockedAmount = 0, attackerId = -1) {
     this.guardTimer = Math.min(12.0, this.guardTimer + 0.5);
     this.guardBlockedCount += 1;
     this.guardBlockFlash = 1.0;
@@ -3899,6 +3999,29 @@ export class FPSEngine {
       }
     }
     this.spawnParticles(sparkPos, 9, new THREE.Color(0x38bdf8), 7.5);
+
+    if (
+      !this.isMultiplayer &&
+      this.getWeaponSetBonuses().prototypeResonance &&
+      blockedAmount > 0 &&
+      attackerId > 0
+    ) {
+      const attackerBot = this.enemies.find((b) => b.id === attackerId && !b.isDead);
+      if (attackerBot) {
+        const reflectDmg = Math.max(1, Math.round(blockedAmount));
+        const targetPt = new THREE.Vector3(
+          attackerBot.pos.x,
+          attackerBot.pos.y + attackerBot.rig.height * 0.55,
+          attackerBot.pos.z,
+        );
+        const reflectDir = targetPt.clone().sub(sparkPos).normalize();
+        this.spawnTracer(sparkPos, targetPt, new THREE.Color(0xf472b6), 0.16, 1.45);
+        this.spawnParticles(targetPt, 8, new THREE.Color(0xf472b6), 6.5);
+        this.damageEnemy(attackerBot, reflectDmg, false, targetPt, reflectDir, 'none', 0, 1);
+        this.statusTip = `🛡️ プロトタイプ反射：${reflectDmg} ダメージ返還！`;
+        this.statusTipTimer = 1.1;
+      }
+    }
   }
 
   private tickGuardTimers(dt: number) {
@@ -3947,7 +4070,7 @@ export class FPSEngine {
       const fwdZ = -Math.cos(this.yaw);
       const dot = horizLen < 0.35 ? 1.0 : (dx / horizLen) * fwdX + (dz / horizLen) * fwdZ;
       if (dot >= 0.2) {
-        this.onFrontalGuardBlocked(attackerPos);
+        this.onFrontalGuardBlocked(attackerPos, amount, attackerId);
         return false;
       }
     }
@@ -3961,6 +4084,11 @@ export class FPSEngine {
     }
 
     this.shieldRegenDelay = 3.6;
+    if (attackerId > 0) {
+      this.lastPlayerDamagerId = attackerId;
+      this.lastPlayerDamagerTeam = attackerTeam;
+      this.lastPlayerDamagerAt = performance.now();
+    }
     if (isBurnTick) {
       this.damageFlash = Math.max(this.damageFlash, 0.25);
     } else {
@@ -4004,16 +4132,6 @@ export class FPSEngine {
       this.guardBlockedCount = 0;
       if (this.guardShieldGroup) this.guardShieldGroup.visible = false;
       this.clearPlayerElectrified();
-
-      const prototypeSetOn = this.getWeaponSetBonuses().prototypeResonance;
-      if (prototypeSetOn && attackerId > 0) {
-        const killerBot = this.enemies.find((b) => b.id === attackerId);
-        if (killerBot) {
-          killerBot.softBlindTimer = Math.max(killerBot.softBlindTimer, 4.5);
-          _v2.set(killerBot.pos.x, killerBot.pos.y + killerBot.rig.height * 0.85, killerBot.pos.z);
-          this.spawnParticles(_v2, 10, new THREE.Color(0xf472b6), 5.5);
-        }
-      }
 
       if (canDlxxxviRevive) {
         this.dlxxxviRevivePending = true;
@@ -4068,6 +4186,81 @@ export class FPSEngine {
       }
     }
     return true;
+  }
+
+  private handleSoloPlayerVoidFall() {
+    if (this.phase !== 'playing' || this.playerRespawnTimer > 0) return;
+    this.damageFlash = 0.85;
+    this.cameraShake = 0.22;
+    soundEngine.playDamage();
+    this.combo = 0;
+    this.playerBurnTimer = 0;
+    this.playerBurnTick = 0;
+    this.playerSlowTimer = 0;
+    this.playerBleedTimer = 0;
+    this.playerBleedTick = 0;
+    this.playerBlindTimer = 0;
+    this.playerSoftBlindTimer = 0;
+    this.playerNoJumpTimer = 0;
+    this.playerSensDownTimer = 0;
+    this.playerWeakTimer = 0;
+    this.playerWeakMult = 1;
+    this.crowSetBuffTimer = 0;
+    this.grappleTimer = 0;
+    this.grappleExtendTimer = 0;
+    this.grappleTargetEnemy = null;
+    this.guardTimer = 0;
+    this.guardCooldown = 0;
+    this.guardBlockFlash = 0;
+    this.guardBlockedCount = 0;
+    if (this.guardShieldGroup) this.guardShieldGroup.visible = false;
+    this.clearPlayerElectrified();
+    this.isScoped = false;
+    this.mouseDownLeft = false;
+    this.touchFireActive = false;
+    this.weaponChargeTime = 0;
+    this.wasFiringHeld = false;
+    this.stopContinuousPrototypeLaser();
+
+    const canDlxxxviRevive = this.isDlxxxviEquipped() && this.dlxxxviReviveCooldown <= 0;
+    if (canDlxxxviRevive) {
+      this.dlxxxviRevivePending = true;
+      this.dlxxxviVoidFallRevive = true;
+      this.dlxxxviReviveCooldown = 44.0;
+      this.playerRespawnTimer = 3.0;
+      const vm = this.viewModels[this.activeSlot];
+      if (vm) vm.root.visible = false;
+      this.statusTip = 'プロトタイプ・DLXXXVI：奈落落下を無効化 · 3秒後に安全地点へ復活！';
+      this.statusTipTimer = 3.0;
+      this.pushHudSnapshot();
+      return;
+    }
+
+    this.deaths += 1;
+    if (this.lastPlayerDamagerId > 0 && performance.now() - this.lastPlayerDamagerAt < 6000) {
+      const killerBot = this.enemies.find((b) => b.id === this.lastPlayerDamagerId);
+      if (killerBot) {
+        killerBot.kills += 1;
+        killerBot.score += 100;
+        if (this.activeGameMode === 'team_5v5') {
+          if (this.lastPlayerDamagerTeam === 1) this.team1Score += 100;
+          else if (this.lastPlayerDamagerTeam === 2) this.team2Score += 100;
+        }
+      }
+    }
+
+    if (this.activeGameMode === 'wave') {
+      this.unlockPointer();
+      this.setPhase('gameover');
+      this.callbacks.onGameOver(this.buildMatchResult('gameover'));
+    } else {
+      this.playerRespawnTimer = 2.5;
+      const vm = this.viewModels[this.activeSlot];
+      if (vm) vm.root.visible = false;
+      this.statusTip = '⚠ 奈落へ落下した！ リスポーン待機中...';
+      this.statusTipTimer = 2.4;
+      this.pushHudSnapshot();
+    }
   }
 
   private orientationTimer: number | null = null;
@@ -4151,7 +4344,7 @@ export class FPSEngine {
       else if (e.code === 'KeyQ') this.triggerGadget(1);
       else if (e.code === 'KeyE') this.triggerGadget(2);
       else if (e.code === 'KeyF') this.tryGuard();
-      else if (e.code === 'Space') this.jumpBufferTimer = 0.14;
+      else if (e.code === 'Space' && !e.repeat) this.jumpBufferTimer = 0.14;
       else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') this.tryDash();
       else if (e.code === 'Tab' || e.code === 'KeyB') {
         e.preventDefault();
@@ -4358,9 +4551,9 @@ export class FPSEngine {
         if (this.playerStealthTimer > 0) this.playerStealthTimer = Math.max(0, this.playerStealthTimer - dt);
         if (this.playerBlindTimer > 0) this.playerBlindTimer = Math.max(0, this.playerBlindTimer - dt);
         if (this.playerSoftBlindTimer > 0) this.playerSoftBlindTimer = Math.max(0, this.playerSoftBlindTimer - dt);
-        if (this.prototypeSetHealCooldown > 0) {
-          this.prototypeSetHealCooldown = Math.max(0, this.prototypeSetHealCooldown - dt);
-        }
+        if (this.blinkSpeedTimer > 0) this.blinkSpeedTimer = Math.max(0, this.blinkSpeedTimer - dt);
+        if (this.bloodlustTimer > 0) this.bloodlustTimer = Math.max(0, this.bloodlustTimer - dt);
+        if (this.phantomSpeedTimer > 0) this.phantomSpeedTimer = Math.max(0, this.phantomSpeedTimer - dt);
         if (this.playerSlowTimer > 0) this.playerSlowTimer = Math.max(0, this.playerSlowTimer - dt);
         if (this.playerNoJumpTimer > 0) this.playerNoJumpTimer = Math.max(0, this.playerNoJumpTimer - dt);
         if (this.playerBleedTimer > 0) this.playerBleedTimer = Math.max(0, this.playerBleedTimer - dt);
@@ -4432,9 +4625,9 @@ export class FPSEngine {
       if (this.dlxxxviReviveCooldown > 0) {
         this.dlxxxviReviveCooldown = Math.max(0, this.dlxxxviReviveCooldown - dt);
       }
-      if (this.prototypeSetHealCooldown > 0) {
-        this.prototypeSetHealCooldown = Math.max(0, this.prototypeSetHealCooldown - dt);
-      }
+      if (this.blinkSpeedTimer > 0) this.blinkSpeedTimer = Math.max(0, this.blinkSpeedTimer - dt);
+      if (this.bloodlustTimer > 0) this.bloodlustTimer = Math.max(0, this.bloodlustTimer - dt);
+      if (this.phantomSpeedTimer > 0) this.phantomSpeedTimer = Math.max(0, this.phantomSpeedTimer - dt);
       if (this.playerInvulnTimer > 0) this.playerInvulnTimer = Math.max(0, this.playerInvulnTimer - dt);
       if (this.recentLookTimer > 0) this.recentLookTimer = Math.max(0, this.recentLookTimer - dt);
       this.updateAimAssist(dt);
@@ -4504,10 +4697,13 @@ export class FPSEngine {
 
   private respawnPlayer() {
     const isSelfRevive = this.dlxxxviRevivePending;
+    const wasVoidRevive = this.dlxxxviVoidFallRevive;
     this.dlxxxviRevivePending = false;
+    this.dlxxxviVoidFallRevive = false;
+    this.mpVoidFallSent = false;
     this.playerRespawnTimer = 0;
-    this.playerInvulnTimer = 1.6;
-    if (!isSelfRevive) {
+    this.playerInvulnTimer = isSelfRevive ? 3.0 : 1.6;
+    if (!isSelfRevive || wasVoidRevive) {
       const sp = this.pickSafeSpawnPoint(1, 0);
       this.playerPos.copy(sp);
     }
@@ -4523,7 +4719,11 @@ export class FPSEngine {
     this.playerStealthTimer = 0;
     this.playerBlindTimer = 0;
     this.playerSoftBlindTimer = 0;
-    this.prototypeSetHealCooldown = 0;
+    this.airJumpsLeft = this.armorBonuses.doubleJump ? 1 : 0;
+    this.blinkSpeedTimer = 0;
+    this.bloodlustTimer = 0;
+    this.phantomSpeedTimer = 0;
+    this.phantomAmbushActive = false;
     this.playerSlowTimer = 0;
     this.playerBleedTimer = 0;
     this.playerBleedTick = 0;
@@ -4561,8 +4761,8 @@ export class FPSEngine {
       this.spawnShockwave(this.playerPos, 5.2, new THREE.Color(0xf472b6));
       this.spawnParticles(this.playerPos, 20, new THREE.Color(0xf472b6), 8.5);
       this.spawnParticles(this.playerPos, 12, new THREE.Color(0xe2e8f0), 6.5);
-      this.statusTip = 'プロトタイプ・DLXXXVI：その場に復活完了！ (CT 44s)';
-      this.statusTipTimer = 2.4;
+      this.statusTip = 'プロトタイプ・DLXXXVI：その場に復活完了！3秒無敵 (CT 44s)';
+      this.statusTipTimer = 2.6;
     }
     this.pushHudSnapshot();
   }
@@ -4610,6 +4810,7 @@ export class FPSEngine {
     const { entries, playerRank } = this.buildScoreboard();
     return {
       gameMode: this.activeGameMode,
+      stageId: this.arena?.stageId ?? this.settings.stageId ?? 'standard',
       isMultiplayer: this.isMultiplayer,
       roomCode: this.isMultiplayer ? this.mpRoomCode : undefined,
       localTeam: this.localPlayerTeam,
@@ -4898,6 +5099,10 @@ export class FPSEngine {
     const slowSpeedMult =
       this.playerSlowTimer > 0 ? 1 - (1 - 0.48) * this.getStatusResistScale() : 1.0;
     const crowSpeedMult = this.crowSetBuffTimer > 0 ? 1.3 : 1.0;
+    const gadgetSpeedMult =
+      (this.blinkSpeedTimer > 0 ? 1.4 : 1.0) *
+      (this.bloodlustTimer > 0 ? 1.28 : 1.0) *
+      (this.phantomSpeedTimer > 0 ? 1.25 : 1.0);
     const baseSpeed =
       10.6 *
       activeW.moveSpeedMult *
@@ -4905,7 +5110,8 @@ export class FPSEngine {
       adsSpeedMult *
       guardSpeedMult *
       slowSpeedMult *
-      crowSpeedMult;
+      crowSpeedMult *
+      gadgetSpeedMult;
 
     if (
       (this.grappleTimer > 0 || this.grappleExtendTimer > 0) &&
@@ -5011,7 +5217,8 @@ export class FPSEngine {
           this.spawnShockwave(this.grappleTargetPos, 2.2, new THREE.Color(0xf472b6));
           this.spawnParticles(this.grappleTargetPos, 10, new THREE.Color(0xf472b6), 7.5);
         } else if (!this.grappleIsEnemyRush) {
-          this.playerVel.y = Math.max(3.2, this.playerVel.y * 0.35);
+          const nearCeiling = this.playerPos.y >= this.arena.ceilingY - 2.4;
+          this.playerVel.y = nearCeiling ? 0 : Math.max(3.2, this.playerVel.y * 0.35);
           this.playerVel.x *= 0.45;
           this.playerVel.z *= 0.45;
         }
@@ -5064,6 +5271,18 @@ export class FPSEngine {
           this.isGrounded = false;
           this.coyoteTimer = 0;
           this.jumpBufferTimer = 0;
+        } else if (this.armorBonuses.doubleJump && this.airJumpsLeft > 0) {
+          this.airJumpsLeft -= 1;
+          this.playerVel.y = Math.max(
+            9.6 * this.armorBonuses.jumpMult,
+            this.playerVel.y * 0.25 + 9.4 * this.armorBonuses.jumpMult,
+          );
+          this.isGrounded = false;
+          this.jumpBufferTimer = 0;
+          soundEngine.playJumpPad();
+          const feet = new THREE.Vector3(this.playerPos.x, this.playerPos.y + 0.12, this.playerPos.z);
+          this.spawnShockwave(feet, 1.6, new THREE.Color(0x38bdf8));
+          this.spawnParticles(feet, 10, new THREE.Color(0x7dd3fc), 6);
         }
       }
     }
@@ -5137,6 +5356,7 @@ export class FPSEngine {
       this.playerPos.y = floorY;
       this.playerVel.y = 0;
       this.isGrounded = true;
+      this.airJumpsLeft = this.armorBonuses.doubleJump ? 1 : 0;
     } else {
       this.isGrounded = false;
     }
@@ -5149,7 +5369,37 @@ export class FPSEngine {
       if (dx * dx + dz * dz < jp.radius * jp.radius && Math.abs(this.playerPos.y - jp.y) < 1.0) {
         this.playerVel.y = jp.boostY;
         this.isGrounded = false;
+        this.airJumpsLeft = this.armorBonuses.doubleJump ? 1 : 0;
         soundEngine.playJumpPad();
+      }
+    }
+
+    // Ceiling headroom clamp
+    const maxFootY = this.arena.ceilingY - 1.95;
+    if (this.playerPos.y > maxFootY) {
+      this.playerPos.y = maxFootY;
+      if (this.playerVel.y > 0) this.playerVel.y = 0;
+    }
+
+    // Aerial void fall hazard check
+    if (
+      this.arena.voidFallY !== null &&
+      this.playerPos.y < this.arena.voidFallY &&
+      this.playerRespawnTimer <= 0
+    ) {
+      if (this.isMultiplayer) {
+        if (!this.mpVoidFallSent) {
+          this.mpVoidFallSent = true;
+          this.playerRespawnTimer = 2.5;
+          this.damageFlash = 0.85;
+          soundEngine.playDamage();
+          this.statusTip = '⚠ 奈落へ落下した！';
+          this.statusTipTimer = 2.2;
+          this.mpClient?.sendImmediate({ type: 'player:fall_void' });
+          this.pushHudSnapshot();
+        }
+      } else {
+        this.handleSoloPlayerVoidFall();
       }
     }
 
@@ -5216,6 +5466,7 @@ export class FPSEngine {
   }
 
   private inflictPlayerElectrify(duration: number, weaponId?: string, applyResist = true) {
+    if (this.armorBonuses.statusImmune) return;
     const effectiveDuration = Math.max(
       0.2,
       duration * (applyResist ? this.getStatusResistScale() : 1),
@@ -5269,7 +5520,8 @@ export class FPSEngine {
     const st = this.slotStates[this.activeSlot];
 
     if (st.reloading) {
-      const odReloadMult = this.overdriveTimer > 0 ? 1.35 : 1.0;
+      const odReloadMult =
+        (this.overdriveTimer > 0 ? 1.35 : 1.0) * (this.bloodlustTimer > 0 ? 1.3 : 1.0);
       st.reloadProgress +=
         (dt * this.armorBonuses.reloadSpeedMult * odReloadMult) / Math.max(0.1, w.reloadTime);
       if (st.reloadProgress >= 1) {
@@ -5843,15 +6095,33 @@ export class FPSEngine {
         e.vel.z = THREE.MathUtils.damp(e.vel.z, (moveZ / mLen) * spd, 8, dt);
       }
 
-      // Gravity & movement + occasional armor-boosted tactical jump
+      // Gravity & movement + edge avoidance on void stages + tactical jump
       e.vel.y -= 22 * dt;
+      const spdRef = Math.max(4, e.speed * w.moveSpeedMult * e.armorBonuses.moveSpeedMult);
+      const isKnockedFast = e.vel.x * e.vel.x + e.vel.z * e.vel.z > spdRef * spdRef * 1.9;
       const nextX = e.pos.x + e.vel.x * dt;
       if (!this.hitsAnyWall(nextX, e.pos.z, e.pos.y, e.rig.hitRadius)) {
-        e.pos.x = nextX;
+        if (
+          this.arena.hasSolidGround ||
+          isKnockedFast ||
+          this.arena.getFloorHeight(nextX, e.pos.z, e.pos.y + 1.8) > -100
+        ) {
+          e.pos.x = nextX;
+        } else {
+          e.vel.x = -e.vel.x * 0.4;
+        }
       }
       const nextZ = e.pos.z + e.vel.z * dt;
       if (!this.hitsAnyWall(e.pos.x, nextZ, e.pos.y, e.rig.hitRadius)) {
-        e.pos.z = nextZ;
+        if (
+          this.arena.hasSolidGround ||
+          isKnockedFast ||
+          this.arena.getFloorHeight(e.pos.x, nextZ, e.pos.y + 1.8) > -100
+        ) {
+          e.pos.z = nextZ;
+        } else {
+          e.vel.z = -e.vel.z * 0.4;
+        }
       }
 
       e.pos.y += e.vel.y * dt;
@@ -5862,6 +6132,32 @@ export class FPSEngine {
         if (e.noJumpTimer <= 0 && Math.random() < dt * 0.22 * e.armorBonuses.jumpMult) {
           e.vel.y = 7.4 * e.armorBonuses.jumpMult;
         }
+      }
+
+      // Bot jump pads
+      for (let jpi = 0; jpi < this.arena.jumpPads.length; jpi++) {
+        const jp = this.arena.jumpPads[jpi];
+        const jdx = e.pos.x - jp.x;
+        const jdz = e.pos.z - jp.z;
+        if (jdx * jdx + jdz * jdz < jp.radius * jp.radius && Math.abs(e.pos.y - jp.y) < 1.0) {
+          e.vel.y = jp.boostY;
+        }
+      }
+
+      const maxEnemyY = this.arena.ceilingY - 2.1;
+      if (e.pos.y > maxEnemyY) {
+        e.pos.y = maxEnemyY;
+        if (e.vel.y > 0) e.vel.y = 0;
+      }
+
+      // Bot aerial void fall death (credits recent attacker within 6s)
+      if (this.arena.voidFallY !== null && e.pos.y < this.arena.voidFallY) {
+        const recentCredit =
+          e.lastDamagedAt !== undefined && performance.now() - e.lastDamagedAt < 6000;
+        const creditId = recentCredit ? e.lastAttackerId ?? -1 : -1;
+        const creditTeam = recentCredit ? e.lastAttackerTeam ?? 2 : 2;
+        this.handleEnemyKilled(e, creditId, creditTeam, false);
+        continue;
       }
 
       const rSq = e.pos.x * e.pos.x + e.pos.z * e.pos.z;
@@ -5964,6 +6260,7 @@ export class FPSEngine {
   }
 
   private halvePlayerAmmo() {
+    if (this.armorBonuses.statusImmune) return;
     let changed = false;
     const resistScale = this.getStatusResistScale();
     const keepRatio = 1 - 0.5 * resistScale;
@@ -6781,7 +7078,28 @@ export class FPSEngine {
 
   private detonateProjectile(p: ProjectileEntity, index: number) {
     if (p.isVortex) {
-      this.spawnVortex(p.pos, p.damage, p.explosionRadius, p.color, p.ownerId, p.ownerTeam);
+      this.spawnVortex(
+        p.pos,
+        p.damage,
+        p.explosionRadius,
+        p.color,
+        p.ownerId,
+        p.ownerTeam,
+        p.weaponId
+          ? { duration: 4.2, weaponId: p.weaponId, pullStrength: 68, tickDmg: 24 }
+          : undefined,
+      );
+      if (this.isMultiplayer && p.ownerId === 0) {
+        this.mpClient?.sendImmediate({
+          type: 'combat:fx',
+          kind: 'shockwave',
+          startX: p.pos.x,
+          startY: Math.max(1.2, p.pos.y),
+          startZ: p.pos.z,
+          colorHex: `#${p.color.getHexString()}`,
+          radius: p.explosionRadius,
+        });
+      }
       this.removeProjectile(index);
       return;
     }
@@ -6804,7 +7122,9 @@ export class FPSEngine {
           radius: p.explosionRadius,
         });
       }
+      this.mpDamageWeaponOverride = p.weaponId ?? '';
       this.applySplashDamage(p.pos, p.explosionRadius, p.damage, p.special, p.ownerId, p.ownerTeam);
+      this.mpDamageWeaponOverride = '';
     } else {
       this.spawnParticles(p.pos, 6, p.color, 5);
     }
@@ -6825,8 +7145,10 @@ export class FPSEngine {
     color: THREE.Color,
     ownerId: number,
     ownerTeam: number,
+    opts?: { duration?: number; weaponId?: string; pullStrength?: number; tickDmg?: number },
   ) {
-    const geo = new THREE.OctahedronGeometry(0.9, 1);
+    const duration = opts?.duration ?? 1.9;
+    const geo = new THREE.OctahedronGeometry(opts?.weaponId ? 1.25 : 0.9, 1);
     const mat = new THREE.MeshBasicMaterial({
       color,
       wireframe: true,
@@ -6842,12 +7164,16 @@ export class FPSEngine {
       ownerId,
       ownerTeam,
       pos: mesh.position.clone(),
-      timer: 1.9,
-      maxTime: 1.9,
+      timer: duration,
+      maxTime: duration,
       damage,
       radius,
       color: color.clone(),
       mesh,
+      weaponId: opts?.weaponId,
+      pullStrength: opts?.pullStrength ?? 42,
+      tickDmg: opts?.tickDmg,
+      tickTimer: opts?.tickDmg ? 0.45 : undefined,
     });
   }
 
@@ -6870,6 +7196,7 @@ export class FPSEngine {
       }
 
       // Pull nearby hostile bots inward
+      const pull = v.pullStrength ?? 42;
       for (const e of this.enemies) {
         if (e.isDead || !this.isHostile(v.ownerId, v.ownerTeam, e.id, e.team)) continue;
         _v1.copy(v.pos).sub(e.pos);
@@ -6877,8 +7204,8 @@ export class FPSEngine {
         const d = _v1.length();
         if (d < v.radius && d > 0.5) {
           _v1.normalize();
-          e.vel.x += _v1.x * 42 * dt;
-          e.vel.z += _v1.z * 42 * dt;
+          e.vel.x += _v1.x * pull * dt;
+          e.vel.z += _v1.z * pull * dt;
         }
       }
 
@@ -6898,11 +7225,23 @@ export class FPSEngine {
         }
       }
 
+      if (v.tickDmg && v.tickDmg > 0 && v.tickTimer !== undefined) {
+        v.tickTimer -= dt;
+        if (v.tickTimer <= 0) {
+          v.tickTimer = 0.55;
+          this.mpDamageWeaponOverride = v.weaponId ?? '';
+          this.applySplashDamage(v.pos, v.radius * 0.82, v.tickDmg, 'none', v.ownerId, v.ownerTeam, true);
+          this.mpDamageWeaponOverride = '';
+        }
+      }
+
       if (v.timer <= 0) {
         this.spawnShockwave(v.pos, v.radius, v.color);
         this.spawnParticles(v.pos, 24, v.color, 12);
         soundEngine.playExplosion(1.2);
+        this.mpDamageWeaponOverride = v.weaponId ?? '';
         this.applySplashDamage(v.pos, v.radius, v.damage, 'knockback', v.ownerId, v.ownerTeam);
+        this.mpDamageWeaponOverride = '';
         this.scene.remove(v.mesh);
         v.mesh.geometry.dispose();
         (v.mesh.material as THREE.Material).dispose();
@@ -7160,7 +7499,217 @@ export class FPSEngine {
       case 'beacon':
         this.spawnBeacon(def);
         break;
+      case 'blink_step':
+        this.activateBlinkStep(def);
+        break;
+      case 'gravity_vortex':
+        this.launchSingularityBomb(def);
+        break;
+      case 'emp_pulse':
+        this.activateEmpPulse(def);
+        break;
+      case 'vampiric_stim':
+        this.activateBloodlustStim(def);
+        break;
+      case 'phantom_cloak':
+        this.activatePhantomCloak(def);
+        break;
     }
+  }
+
+  private activateBlinkStep(def: GadgetDef) {
+    const startPos = this.playerPos.clone();
+    const fwdX = -Math.sin(this.yaw);
+    const fwdZ = -Math.cos(this.yaw);
+    const maxDist = Math.max(8, def.hp || 14);
+    let bestX = this.playerPos.x;
+    let bestZ = this.playerPos.z;
+    const maxR = this.arena.arenaRadius - 1.2;
+
+    for (let d = 0.5; d <= maxDist; d += 0.5) {
+      const tx = this.playerPos.x + fwdX * d;
+      const tz = this.playerPos.z + fwdZ * d;
+      if (tx * tx + tz * tz > maxR * maxR) break;
+      if (this.hitsAnyWall(tx, tz, this.playerPos.y + 0.2, 0.65)) break;
+      bestX = tx;
+      bestZ = tz;
+    }
+
+    const floorY = this.arena.getFloorHeight(bestX, bestZ, this.playerPos.y + 0.5);
+    this.playerPos.set(bestX, Math.max(this.playerPos.y, floorY), bestZ);
+    this.playerVel.x = fwdX * 14;
+    this.playerVel.z = fwdZ * 14;
+    this.playerVel.y = Math.max(0, this.playerVel.y);
+    this.playerInvulnTimer = Math.max(this.playerInvulnTimer, 0.85);
+    this.blinkSpeedTimer = Math.max(this.blinkSpeedTimer, def.duration);
+
+    const accent = new THREE.Color(def.accentColor);
+    const originMid = startPos.clone().setY(startPos.y + 1.0);
+    const destMid = this.playerPos.clone().setY(this.playerPos.y + 1.0);
+    this.spawnTracer(originMid, destMid, accent, 0.25, 2.2);
+    this.spawnShockwave(originMid, 2.4, accent);
+    this.spawnShockwave(destMid, def.radius, accent);
+    this.spawnParticles(destMid, 16, accent, 8.5);
+    soundEngine.playCrowDash();
+
+    if (this.isMultiplayer) {
+      this.mpClient?.sendImmediate({
+        type: 'combat:fx',
+        kind: 'tracer',
+        startX: originMid.x,
+        startY: originMid.y,
+        startZ: originMid.z,
+        endX: destMid.x,
+        endY: destMid.y,
+        endZ: destMid.z,
+        colorHex: def.accentColor,
+        widthScale: 2.2,
+        duration: 0.25,
+      });
+      this.mpClient?.sendImmediate({
+        type: 'combat:fx',
+        kind: 'shockwave',
+        startX: destMid.x,
+        startY: destMid.y,
+        startZ: destMid.z,
+        colorHex: def.accentColor,
+        radius: def.radius,
+      });
+    }
+
+    this.mpDamageWeaponOverride = def.id;
+    this.applySplashDamage(destMid, def.radius, def.damage, 'knockback', 0, 1, true);
+    this.mpDamageWeaponOverride = '';
+  }
+
+  private launchSingularityBomb(def: GadgetDef) {
+    const camForward = new THREE.Vector3();
+    this.camera.getWorldDirection(camForward);
+    const startPos = this.camera.position.clone().addScaledVector(camForward, 0.85);
+    const accent = new THREE.Color(def.accentColor);
+
+    const mat = new THREE.MeshBasicMaterial({ color: accent });
+    const mesh = new THREE.Mesh(this.projSphereGeo, mat);
+    mesh.scale.setScalar(2.1);
+    mesh.position.copy(startPos);
+    this.scene.add(mesh);
+    soundEngine.playMissileLaunch();
+
+    this.projectiles.push({
+      active: true,
+      ownerId: 0,
+      ownerTeam: 1,
+      mesh,
+      pos: startPos,
+      vel: camForward.clone().multiplyScalar(28),
+      gravityScale: 0.25,
+      damage: def.damage,
+      explosionRadius: def.radius,
+      special: 'vortex',
+      bouncesLeft: 0,
+      life: 1.4,
+      color: accent,
+      isVortex: true,
+      isFlame: false,
+      weaponId: def.id,
+    });
+  }
+
+  private activateEmpPulse(def: GadgetDef) {
+    const center = new THREE.Vector3(this.playerPos.x, this.playerPos.y + 1.1, this.playerPos.z);
+    const accent = new THREE.Color(def.accentColor);
+
+    this.spawnShockwave(center, def.radius, accent);
+    this.spawnParticles(center, 26, accent, 12);
+    soundEngine.playExplosion(1.1);
+    this.cameraShake = Math.min(0.16, this.cameraShake + 0.05);
+
+    if (this.isMultiplayer) {
+      this.mpClient?.sendImmediate({
+        type: 'combat:fx',
+        kind: 'shockwave',
+        startX: center.x,
+        startY: center.y,
+        startZ: center.z,
+        colorHex: def.accentColor,
+        radius: def.radius,
+      });
+    }
+
+    // Purge hostile projectiles within EMP dome
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      const p = this.projectiles[i];
+      if (p.ownerId !== 0 && this.isHostile(p.ownerId, p.ownerTeam, 0, 1)) {
+        if (p.pos.distanceTo(center) <= def.radius) {
+          this.spawnParticles(p.pos, 4, accent, 4);
+          this.removeProjectile(i);
+        }
+      }
+    }
+
+    this.mpDamageWeaponOverride = def.id;
+    this.applySplashDamage(center, def.radius, def.damage, 'crimson_lightning', 0, 1, true);
+    this.mpDamageWeaponOverride = '';
+
+    if (!this.isMultiplayer) {
+      for (const e of this.enemies) {
+        if (e.isDead || !this.isHostile(0, 1, e.id, e.team)) continue;
+        if (e.pos.distanceTo(center) <= def.radius + e.rig.hitRadius) {
+          e.stunTimer = Math.max(e.stunTimer, 2.6);
+          e.atkWeakTimer = Math.max(e.atkWeakTimer, 4.5);
+          e.atkWeakMult = Math.min(e.atkWeakMult, 0.5);
+        }
+      }
+    }
+  }
+
+  private activateBloodlustStim(def: GadgetDef) {
+    const hpHeal = def.hp || 55;
+    const shieldHeal = 35;
+    this.hp = Math.min(this.maxHp, this.hp + hpHeal);
+    this.shield = Math.min(this.maxShield, this.shield + shieldHeal);
+    this.healFlash = 0.55;
+    if (this.isMultiplayer) {
+      this.mpHealAccumHp += hpHeal;
+      this.mpHealAccumShield += shieldHeal;
+    }
+
+    const st = this.slotStates[this.activeSlot];
+    if (st && st.maxAmmo > 0) {
+      st.ammo = st.maxAmmo;
+      st.reloading = false;
+      st.reloadProgress = 0;
+    }
+
+    this.bloodlustTimer = Math.max(this.bloodlustTimer, def.duration);
+    const center = new THREE.Vector3(this.playerPos.x, this.playerPos.y + 1.0, this.playerPos.z);
+    const accent = new THREE.Color(def.accentColor);
+    this.spawnShockwave(center, 2.8, accent);
+    this.spawnParticles(center, 18, accent, 7.5);
+    soundEngine.playPickup();
+  }
+
+  private activatePhantomCloak(def: GadgetDef) {
+    const shieldHeal = def.hp || 25;
+    this.shield = Math.min(this.maxShield, this.shield + shieldHeal);
+    this.healFlash = Math.max(this.healFlash, 0.35);
+    if (this.isMultiplayer) {
+      this.mpHealAccumShield += shieldHeal;
+    }
+
+    this.playerStealthTimer = Math.max(this.playerStealthTimer, def.duration);
+    this.phantomSpeedTimer = Math.max(this.phantomSpeedTimer, def.duration);
+    this.phantomAmbushActive = true;
+
+    for (const b of this.enemies) {
+      b.isWindingUp = false;
+      b.burstLeft = 0;
+      if (b.rig.telegraphLine) b.rig.telegraphLine.visible = false;
+    }
+
+    const center = new THREE.Vector3(this.playerPos.x, this.playerPos.y + 1.0, this.playerPos.z);
+    this.spawnParticles(center, 16, new THREE.Color(def.accentColor), 6.5);
+    soundEngine.playCloak();
   }
 
   private spawnTurret(def: GadgetDef) {
@@ -7964,6 +8513,7 @@ export class FPSEngine {
       activeSlot: this.activeSlot,
       slotStates: clonedSlots,
       gameMode: this.activeGameMode,
+      stageId: this.arena?.stageId ?? this.settings.stageId ?? 'standard',
       isMultiplayer: this.isMultiplayer,
       localTeam: this.localPlayerTeam,
       roomCode: this.isMultiplayer ? this.mpRoomCode : undefined,
@@ -8033,6 +8583,11 @@ export class FPSEngine {
       dlxxxviRevivePending: this.dlxxxviRevivePending,
       softBlindTimer: this.playerSoftBlindTimer,
       prototypeSetEquipped: this.getWeaponSetBonuses().prototypeResonance,
+      statusImmune: this.armorBonuses.statusImmune,
+      doubleJumpEnabled: this.armorBonuses.doubleJump,
+      bloodlustTimer: this.bloodlustTimer,
+      blinkSpeedTimer: this.blinkSpeedTimer,
+      phantomAmbushActive: this.phantomAmbushActive,
     });
   }
 
@@ -8082,6 +8637,7 @@ export class FPSEngine {
     localTeam: number;
     roomCode: string;
     mode: MpGameMode;
+    stageId?: ArenaStageId;
     durationSec: number;
     spawn: { x: number; y: number; z: number; yaw: number };
     actors: MpNetActorState[];
@@ -8090,6 +8646,7 @@ export class FPSEngine {
       this.startMultiplayerMatch(opts);
       return;
     }
+    this.setStage(opts.stageId ?? 'standard');
     this.mpClient = opts.client;
     this.localPlayerName = opts.localPlayerName;
     this.localPlayerTeam = opts.localTeam;
@@ -8106,6 +8663,8 @@ export class FPSEngine {
       } else if (!me.isDead && this.playerRespawnTimer > 0) {
         this.playerRespawnTimer = 0;
         this.dlxxxviRevivePending = false;
+        this.dlxxxviVoidFallRevive = false;
+        this.mpVoidFallSent = false;
         this.playerSoftBlindTimer = 0;
         this.grappleTimer = 0;
         this.grappleExtendTimer = 0;
@@ -8130,6 +8689,7 @@ export class FPSEngine {
     localTeam: number;
     roomCode: string;
     mode: MpGameMode;
+    stageId?: ArenaStageId;
     durationSec: number;
     spawn: { x: number; y: number; z: number; yaw: number };
     actors: MpNetActorState[];
@@ -8138,7 +8698,10 @@ export class FPSEngine {
     this.stopMultiplayerMatch();
     this.clearCombatEntities();
 
+    this.setStage(opts.stageId ?? 'standard');
     this.isMultiplayer = true;
+    this.mpVoidFallSent = false;
+    this.dlxxxviVoidFallRevive = false;
     this.mpClient = opts.client;
     this.localPlayerId = opts.localPlayerId;
     this.localPlayerName = opts.localPlayerName;
@@ -8169,7 +8732,11 @@ export class FPSEngine {
     this.playerWeakTimer = 0;
     this.playerWeakMult = 1;
     this.crowSetBuffTimer = 0;
-    this.prototypeSetHealCooldown = 0;
+    this.airJumpsLeft = this.armorBonuses.doubleJump ? 1 : 0;
+    this.blinkSpeedTimer = 0;
+    this.bloodlustTimer = 0;
+    this.phantomSpeedTimer = 0;
+    this.phantomAmbushActive = false;
     this.grappleTimer = 0;
     this.grappleExtendTimer = 0;
     this.grappleTargetEnemy = null;
@@ -8472,30 +9039,30 @@ export class FPSEngine {
         this.playerVel.x += msg.pushX * 5.5;
         this.playerVel.z += msg.pushZ * 5.5;
       }
-      if (msg.blindSec && msg.blindSec > 0) {
+      if (msg.blindSec && msg.blindSec > 0 && !this.armorBonuses.statusImmune) {
         this.playerBlindTimer = Math.max(this.playerBlindTimer, msg.blindSec);
       }
-      if (msg.slowSec && msg.slowSec > 0) {
+      if (msg.slowSec && msg.slowSec > 0 && !this.armorBonuses.statusImmune) {
         this.playerSlowTimer = Math.max(this.playerSlowTimer, msg.slowSec);
       }
-      if (msg.bleedDps && msg.bleedDps > 0) {
+      if (msg.bleedDps && msg.bleedDps > 0 && !this.armorBonuses.statusImmune) {
         this.playerBleedTimer = Math.max(this.playerBleedTimer, msg.bleedSec ?? 4.0);
         this.playerBleedDps = Math.max(this.playerBleedDps, msg.bleedDps);
       }
-      if (msg.noJumpSec && msg.noJumpSec > 0) {
+      if (msg.noJumpSec && msg.noJumpSec > 0 && !this.armorBonuses.statusImmune) {
         this.playerNoJumpTimer = Math.max(this.playerNoJumpTimer, msg.noJumpSec);
       }
-      if (msg.sensDownSec && msg.sensDownSec > 0) {
+      if (msg.sensDownSec && msg.sensDownSec > 0 && !this.armorBonuses.statusImmune) {
         this.playerSensDownTimer = Math.max(this.playerSensDownTimer, msg.sensDownSec);
       }
-      if (msg.atkWeakSec && msg.atkWeakSec > 0) {
+      if (msg.atkWeakSec && msg.atkWeakSec > 0 && !this.armorBonuses.statusImmune) {
         this.playerWeakTimer = Math.max(this.playerWeakTimer, msg.atkWeakSec);
         this.playerWeakMult = Math.min(this.playerWeakMult, msg.atkWeakFactor ?? 0.5);
       }
-      if (msg.halveAmmo) {
+      if (msg.halveAmmo && !this.armorBonuses.statusImmune) {
         this.halvePlayerAmmo();
       }
-      if (msg.electrifySec && msg.electrifySec > 0) {
+      if (msg.electrifySec && msg.electrifySec > 0 && !this.armorBonuses.statusImmune) {
         this.inflictPlayerElectrify(msg.electrifySec, msg.electrifyWeaponId, false);
       }
       return;
@@ -8518,6 +9085,14 @@ export class FPSEngine {
         this.playerPos.z + _v2.z * 1.1,
       );
       this.spawnParticles(sparkPos, 9, new THREE.Color(0x38bdf8), 7.5);
+      if (msg.reflectDamage && msg.reflectDamage > 0) {
+        this.spawnTracer(sparkPos, atkPos, new THREE.Color(0xf472b6), 0.16, 1.45);
+        this.hitmarkerKind = 'normal';
+        this.hitmarkerTimer = 0.16;
+        soundEngine.playHitmarker(false, false);
+        this.statusTip = `🛡️ プロトタイプ反射：${msg.reflectDamage} ダメージ返還！`;
+        this.statusTipTimer = 1.1;
+      }
       this.pushHudSnapshot();
       return;
     }
@@ -8548,6 +9123,10 @@ export class FPSEngine {
       this.playerWeakTimer = 0;
       this.playerWeakMult = 1;
       this.crowSetBuffTimer = 0;
+      this.blinkSpeedTimer = 0;
+      this.bloodlustTimer = 0;
+      this.phantomSpeedTimer = 0;
+      this.phantomAmbushActive = false;
       this.grappleTimer = 0;
       this.grappleExtendTimer = 0;
       this.grappleTargetEnemy = null;
@@ -8586,11 +9165,13 @@ export class FPSEngine {
     if (msg.type === 'match:you_respawn') {
       const wasSelfRevive = Boolean(msg.isDlxxxviRevive);
       this.dlxxxviRevivePending = false;
+      this.dlxxxviVoidFallRevive = false;
+      this.mpVoidFallSent = false;
       if (msg.reviveCooldown !== undefined) {
         this.dlxxxviReviveCooldown = msg.reviveCooldown;
       }
       this.playerRespawnTimer = 0;
-      this.playerInvulnTimer = 1.6;
+      this.playerInvulnTimer = wasSelfRevive ? 3.0 : 1.6;
       this.guardTimer = 0;
       this.guardCooldown = 0;
       this.guardBlockFlash = 0;
@@ -8607,7 +9188,11 @@ export class FPSEngine {
       this.playerWeakTimer = 0;
       this.playerWeakMult = 1;
       this.crowSetBuffTimer = 0;
-      this.prototypeSetHealCooldown = 0;
+      this.airJumpsLeft = this.armorBonuses.doubleJump ? 1 : 0;
+      this.blinkSpeedTimer = 0;
+      this.bloodlustTimer = 0;
+      this.phantomSpeedTimer = 0;
+      this.phantomAmbushActive = false;
       this.grappleTimer = 0;
       this.grappleExtendTimer = 0;
       this.grappleTargetEnemy = null;
@@ -8635,8 +9220,8 @@ export class FPSEngine {
         this.spawnShockwave(this.playerPos, 5.2, new THREE.Color(0xf472b6));
         this.spawnParticles(this.playerPos, 20, new THREE.Color(0xf472b6), 8.5);
         this.spawnParticles(this.playerPos, 12, new THREE.Color(0xe2e8f0), 6.5);
-        this.statusTip = 'プロトタイプ・DLXXXVI：その場に復活完了！ (CT 44s)';
-        this.statusTipTimer = 2.4;
+        this.statusTip = 'プロトタイプ・DLXXXVI：その場に復活完了！3秒無敵 (CT 44s)';
+        this.statusTipTimer = 2.6;
       }
       this.sendMpPlayerState();
       this.pushHudSnapshot();

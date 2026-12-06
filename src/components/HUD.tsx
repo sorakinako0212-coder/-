@@ -186,6 +186,11 @@ export const HUD: React.FC<HUDProps> = ({
         hud.sakuraStatusResistActive ||
         hud.crowKillSetEquipped ||
         hud.prototypeSetEquipped ||
+        hud.statusImmune ||
+        hud.doubleJumpEnabled ||
+        (hud.bloodlustTimer ?? 0) > 0.05 ||
+        (hud.blinkSpeedTimer ?? 0) > 0.05 ||
+        hud.phantomAmbushActive ||
         hud.dlxxxviEquipped ||
         (hud.dlxxxviReviveCooldown ?? 0) > 0.05 ||
         (hud.softBlindTimer ?? 0) > 0.05 ||
@@ -197,6 +202,31 @@ export const HUD: React.FC<HUDProps> = ({
         (hud.noJumpTimer ?? 0) > 0.05 ||
         (hud.isScoped && activeWeapon.special === 'shotgun_lifesteal')) && (
         <div className="fixed top-24 [@media(max-height:520px)]:top-16 left-1/2 -translate-x-1/2 z-20 flex flex-wrap justify-center items-center gap-2 pointer-events-none">
+          {hud.statusImmune && (
+            <div className="px-2.5 py-0.5 rounded-lg bg-[#081d1c]/92 border border-teal-400/75 text-teal-200 text-[11px] font-mono-num font-bold shadow-md whitespace-nowrap">
+              状態異常完全無効
+            </div>
+          )}
+          {hud.doubleJumpEnabled && (
+            <div className="px-2.5 py-0.5 rounded-lg bg-[#140d29]/92 border border-violet-400/75 text-violet-200 text-[11px] font-mono-num font-bold shadow-md whitespace-nowrap">
+              二段ジャンプ可能
+            </div>
+          )}
+          {(hud.bloodlustTimer ?? 0) > 0.05 && (
+            <div className="px-2.5 py-0.5 rounded-lg bg-[#2a0711]/95 border border-rose-400/85 text-rose-100 text-[11px] font-mono-num font-bold shadow-[0_0_12px_rgba(244,63,94,0.45)] whitespace-nowrap">
+              血渇暴走 火力+28% / 吸血25% · {(hud.bloodlustTimer ?? 0).toFixed(1)}s
+            </div>
+          )}
+          {(hud.blinkSpeedTimer ?? 0) > 0.05 && (
+            <div className="px-2.5 py-0.5 rounded-lg bg-[#071e2b]/94 border border-cyan-400/80 text-cyan-100 text-[11px] font-mono-num font-bold shadow-md whitespace-nowrap">
+              位相加速 +40% · {(hud.blinkSpeedTimer ?? 0).toFixed(1)}s
+            </div>
+          )}
+          {hud.phantomAmbushActive && (
+            <div className="px-2.5 py-0.5 rounded-lg bg-[#150826]/95 border border-purple-400/85 text-purple-100 text-[11px] font-mono-num font-bold shadow-[0_0_12px_rgba(168,85,247,0.45)] whitespace-nowrap">
+              幽影奇襲 初撃+45%待機
+            </div>
+          )}
           {hud.sakuraStatusResistActive && (
             <div className="px-2.5 py-0.5 rounded-lg bg-[#1d0914]/92 border border-rose-400/75 text-rose-200 text-[11px] font-mono-num font-bold shadow-md whitespace-nowrap">
               セット効果：状態異常70%軽減
@@ -204,7 +234,7 @@ export const HUD: React.FC<HUDProps> = ({
           )}
           {hud.prototypeSetEquipped && (
             <div className="px-2.5 py-0.5 rounded-lg bg-[#240c1d]/94 border border-pink-400/80 text-pink-100 text-[11px] font-mono-num font-bold shadow-[0_0_12px_rgba(244,114,182,0.35)] whitespace-nowrap">
-              プロトタイプ共鳴 · 攻撃時HP大回復 / 被撃破時敵視界妨害
+              プロトタイプ共鳴 · ガード+1.0s & 100%ダメージ反射
             </div>
           )}
           {(hud.crowKillBuffTimer ?? 0) > 0.05 ? (

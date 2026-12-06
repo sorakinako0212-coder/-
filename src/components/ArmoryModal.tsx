@@ -132,7 +132,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
                 }`}
               >
                 <span className="font-mono-num">[{protoCount}/3]</span>
-                <span>プロトタイプ・KQ:H4R_U＋スプリング＋DLXXXVI: 攻撃時HP大回復 & 被撃破時 敵視界に薄桃妨害</span>
+                <span>プロトタイプ・KQ:H4R_U＋スプリング＋DLXXXVI: ガード時間+1秒 & 防いだ攻撃の100%ダメージ反射</span>
               </div>
             </div>
           );

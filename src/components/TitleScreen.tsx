@@ -11,12 +11,15 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { GameMode, PlayerCurrency } from '../types/game';
+import { ARENA_STAGES } from '../data/arenaLayout';
+import { ArenaStageId, GameMode, PlayerCurrency } from '../types/game';
 
 interface TitleScreenProps {
   gameMode: GameMode;
+  stageId: ArenaStageId;
   currency: PlayerCurrency;
   onSelectGameMode: (mode: GameMode) => void;
+  onSelectStage: (stageId: ArenaStageId) => void;
   onStart: () => void;
   onOpenMultiplayer: () => void;
   onOpenArmory: () => void;
@@ -34,8 +37,10 @@ const MODE_OPTIONS: { mode: GameMode; label: string; desc: string }[] = [
 
 export const TitleScreen: React.FC<TitleScreenProps> = ({
   gameMode,
+  stageId,
   currency,
   onSelectGameMode,
+  onSelectStage,
   onStart,
   onOpenMultiplayer,
   onOpenArmory,
@@ -93,7 +98,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       </div>
 
       {/* Center-left hero lockup */}
-      <div className="max-w-xl my-auto py-4 [@media(max-height:520px)]:py-2 [@media(max-height:520px)]:max-w-2xl">
+      <div className="max-w-2xl my-auto py-4 [@media(max-height:520px)]:py-2">
         <svg
           viewBox="0 0 460 110"
           className="w-full max-w-[440px] [@media(max-height:520px)]:max-w-[270px] h-auto mb-3 sm:mb-4 [@media(max-height:520px)]:mb-1.5 drop-shadow-[0_4px_24px_rgba(0,0,0,0.85)]"
@@ -155,7 +160,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         </p>
 
         {/* Direct Game Mode Selector */}
-        <div className="grid grid-cols-3 gap-2 max-w-lg mb-4 [@media(max-height:520px)]:mb-2.5 pointer-events-auto">
+        <div className="grid grid-cols-3 gap-2 max-w-xl mb-2.5 [@media(max-height:520px)]:mb-1.5 pointer-events-auto">
           {MODE_OPTIONS.map((opt) => {
             const active = gameMode === opt.mode;
             return (
@@ -163,7 +168,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 key={opt.mode}
                 type="button"
                 onClick={() => onSelectGameMode(opt.mode)}
-                className={`min-h-[54px] [@media(max-height:520px)]:min-h-[42px] px-2.5 py-2 [@media(max-height:520px)]:py-1.5 rounded-lg text-left border transition-colors cursor-pointer ${
+                className={`min-h-[52px] [@media(max-height:520px)]:min-h-[40px] px-2.5 py-2 [@media(max-height:520px)]:py-1 rounded-lg text-left border transition-colors cursor-pointer ${
                   active
                     ? 'bg-sky-500/20 border-sky-400 text-white shadow-md'
                     : 'bg-[#0f172a]/85 border-slate-700/80 text-slate-300 hover:border-slate-500'
@@ -171,6 +176,39 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               >
                 <div className="text-xs font-bold truncate">{opt.label}</div>
                 <div className="text-[10px] text-slate-400 truncate mt-0.5">{opt.desc}</div>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Stage Selector */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 max-w-xl mb-4 [@media(max-height:520px)]:mb-2 pointer-events-auto">
+          {ARENA_STAGES.map((st) => {
+            const active = stageId === st.id;
+            return (
+              <button
+                key={st.id}
+                type="button"
+                onClick={() => onSelectStage(st.id)}
+                className={`min-h-[48px] [@media(max-height:520px)]:min-h-[38px] px-2.5 py-1.5 [@media(max-height:520px)]:py-1 rounded-lg text-left border transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-[#111c33]/95 border-amber-400 text-white shadow-md'
+                    : 'bg-[#0f172a]/80 border-slate-700/80 text-slate-300 hover:border-slate-500'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[11px] font-bold truncate">{st.jpName}</span>
+                  <span
+                    className="w-1.5 h-1.5 rounded-sm shrink-0"
+                    style={{ backgroundColor: st.accentColor }}
+                  />
+                </div>
+                <div
+                  className="text-[10px] font-semibold truncate mt-0.5"
+                  style={{ color: active ? st.accentColor : '#94a3b8' }}
+                >
+                  {st.badge}
+                </div>
               </button>
             );
           })}

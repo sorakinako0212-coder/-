@@ -133,6 +133,20 @@ export const ShopArmorModal: React.FC<ShopArmorModalProps> = ({
         color: 'text-cyan-300',
       });
     }
+    if (armor.stats.statusImmune) {
+      entries.push({
+        label: '特殊効果',
+        value: '状態異常完全無効',
+        color: 'text-teal-300',
+      });
+    }
+    if (armor.stats.doubleJump) {
+      entries.push({
+        label: '特殊機動',
+        value: 'ダブルジャンプ解放',
+        color: 'text-violet-300',
+      });
+    }
     return entries;
   };
 
@@ -267,6 +281,16 @@ export const ShopArmorModal: React.FC<ShopArmorModalProps> = ({
                     +{totals.bonusShield}
                   </span>
                 </div>
+                {totals.statusImmune && (
+                  <div className="px-2 py-0.5 rounded bg-teal-950/70 border border-teal-400/60 text-teal-200 font-sans font-bold">
+                    状態異常無効
+                  </div>
+                )}
+                {totals.doubleJump && (
+                  <div className="px-2 py-0.5 rounded bg-violet-950/70 border border-violet-400/60 text-violet-200 font-sans font-bold">
+                    二段ジャンプ
+                  </div>
+                )}
               </div>
             </div>
 
@@ -697,7 +721,7 @@ export const ShopArmorModal: React.FC<ShopArmorModalProps> = ({
                             <div className="flex items-center justify-between">
                               <span className="text-slate-400">有効範囲 / 規模</span>
                               <span className="font-mono-num font-bold text-emerald-300">
-                                {gadget.radius}m
+                                {gadget.radius > 0 ? `${gadget.radius}m` : '自己強化'}
                               </span>
                             </div>
                           </div>

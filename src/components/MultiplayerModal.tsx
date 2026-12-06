@@ -15,12 +15,14 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import type { ArenaStageId } from '../types/game';
 import type {
   MpChatMessage,
   MpGameMode,
   MpRoomSettings,
   MpRoomSnapshot,
 } from '../types/multiplayer';
+import { ARENA_STAGES } from '../data/arenaLayout';
 import { WEAPON_BY_ID } from '../data/weapons';
 
 interface MultiplayerModalProps {
@@ -118,6 +120,7 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
 }) => {
   const [joinCode, setJoinCode] = useState(() => normalizeRoomCodeInput(initialRoomCode));
   const [createMode, setCreateMode] = useState<MpGameMode>('team_5v5');
+  const [createStageId, setCreateStageId] = useState<ArenaStageId>('standard');
   const [createBotCount, setCreateBotCount] = useState(4);
   const [createDuration, setCreateDuration] = useState(180);
   const [createBotHpMatch, setCreateBotHpMatch] = useState(true);
@@ -304,6 +307,36 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                       </div>
                     </div>
 
+                    {/* Stage Selection */}
+                    <div>
+                      <div className="text-[11px] font-semibold text-slate-400 mb-1.5">対戦ステージ</div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {ARENA_STAGES.map((st) => {
+                          const active = createStageId === st.id;
+                          return (
+                            <button
+                              key={st.id}
+                              type="button"
+                              onClick={() => setCreateStageId(st.id)}
+                              className={`p-2 rounded-lg border text-left transition-colors cursor-pointer ${
+                                active
+                                  ? 'bg-sky-500/20 border-sky-400 text-white'
+                                  : 'bg-slate-900/80 border-slate-700 text-slate-300 hover:border-slate-500'
+                              }`}
+                            >
+                              <div className="text-[11px] font-bold truncate">{st.jpName}</div>
+                              <div
+                                className="text-[10px] font-semibold truncate mt-0.5"
+                                style={{ color: st.accentColor }}
+                              >
+                                {st.badge}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
                     {/* Bot Count */}
                     <div>
                       <div className="flex items-center justify-between text-[11px] mb-1.5">
@@ -367,6 +400,7 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                     onClick={() =>
                       onCreateRoom({
                         mode: createMode,
+                        stageId: createStageId,
                         botCount: createBotCount,
                         durationSec: createDuration,
                         botHpMatch: createBotHpMatch,
@@ -474,83 +508,114 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
               </div>
 
               {/* Match Settings Controls */}
-              <div className="p-3.5 rounded-xl bg-[#090e18] border border-slate-800 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-[11px] font-bold text-slate-400 mr-1">ルール:</span>
-                  {(['team_5v5', 'free_for_all'] as MpGameMode[]).map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      disabled={!isHost}
-                      onClick={() => onUpdateSettings({ mode: m })}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors ${
-                        room.settings.mode === m
-                          ? 'bg-sky-500/20 border-sky-400 text-white'
-                          : 'bg-slate-900 border-slate-700 text-slate-400'
-                      } ${isHost ? 'cursor-pointer' : 'opacity-80 cursor-default'}`}
-                    >
-                      {m === 'team_5v5' ? 'チーム戦 (BLUE vs RED)' : 'デスマッチ (全員敵)'}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="flex flex-wrap items-center gap-3">
-                  <div className="flex items-center gap-2">
-                    <Bot className="w-4 h-4 text-cyan-400" />
-                    <span className="text-xs text-slate-300 font-semibold">BOT:</span>
-                    {isHost ? (
-                      <div className="flex items-center gap-1">
-                        {[0, 2, 4, 6, 8].map((n) => (
-                          <button
-                            key={n}
-                            type="button"
-                            onClick={() => onUpdateSettings({ botCount: n })}
-                            className={`px-2 py-1 rounded text-xs font-mono-num font-bold border cursor-pointer ${
-                              room.settings.botCount === n
-                                ? 'bg-cyan-500/25 border-cyan-400 text-cyan-200'
-                                : 'bg-slate-900 border-slate-700 text-slate-400'
-                            }`}
-                          >
-                            {n}
-                          </button>
-                        ))}
-                        <select
-                          aria-label="BOT数"
-                          value={room.settings.botCount}
-                          onChange={(e) => onUpdateSettings({ botCount: Number(e.target.value) })}
-                          className="ml-1 px-1.5 py-1 rounded bg-slate-900 border border-slate-700 text-xs font-mono-num text-white cursor-pointer"
-                        >
-                          {Array.from({ length: 10 }, (_, i) => (
-                            <option key={i} value={i}>
-                              {i}体
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    ) : (
-                      <span className="text-xs font-mono-num font-bold text-cyan-300">
-                        {room.settings.botCount === 0 ? '0体 (PvPのみ)' : `${room.settings.botCount}体`}
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-1">
-                    {[120, 180, 300].map((sec) => (
+              <div className="p-3.5 rounded-xl bg-[#090e18] border border-slate-800 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[11px] font-bold text-slate-400 mr-1">ルール:</span>
+                    {(['team_5v5', 'free_for_all'] as MpGameMode[]).map((m) => (
                       <button
-                        key={sec}
+                        key={m}
                         type="button"
                         disabled={!isHost}
-                        onClick={() => onUpdateSettings({ durationSec: sec })}
-                        className={`px-2 py-1 rounded text-xs font-mono-num font-bold border ${
-                          room.settings.durationSec === sec
-                            ? 'bg-amber-500/20 border-amber-400 text-amber-200'
+                        onClick={() => onUpdateSettings({ mode: m })}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors ${
+                          room.settings.mode === m
+                            ? 'bg-sky-500/20 border-sky-400 text-white'
                             : 'bg-slate-900 border-slate-700 text-slate-400'
                         } ${isHost ? 'cursor-pointer' : 'opacity-80 cursor-default'}`}
                       >
-                        {sec / 60}分
+                        {m === 'team_5v5' ? 'チーム戦 (BLUE vs RED)' : 'デスマッチ (全員敵)'}
                       </button>
                     ))}
                   </div>
+
+                  <div className="flex flex-wrap items-center gap-3">
+                    <div className="flex items-center gap-2">
+                      <Bot className="w-4 h-4 text-cyan-400" />
+                      <span className="text-xs text-slate-300 font-semibold">BOT:</span>
+                      {isHost ? (
+                        <div className="flex items-center gap-1">
+                          {[0, 2, 4, 6, 8].map((n) => (
+                            <button
+                              key={n}
+                              type="button"
+                              onClick={() => onUpdateSettings({ botCount: n })}
+                              className={`px-2 py-1 rounded text-xs font-mono-num font-bold border cursor-pointer ${
+                                room.settings.botCount === n
+                                  ? 'bg-cyan-500/25 border-cyan-400 text-cyan-200'
+                                  : 'bg-slate-900 border-slate-700 text-slate-400'
+                              }`}
+                            >
+                              {n}
+                            </button>
+                          ))}
+                          <select
+                            aria-label="BOT数"
+                            value={room.settings.botCount}
+                            onChange={(e) => onUpdateSettings({ botCount: Number(e.target.value) })}
+                            className="ml-1 px-1.5 py-1 rounded bg-slate-900 border border-slate-700 text-xs font-mono-num text-white cursor-pointer"
+                          >
+                            {Array.from({ length: 10 }, (_, i) => (
+                              <option key={i} value={i}>
+                                {i}体
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      ) : (
+                        <span className="text-xs font-mono-num font-bold text-cyan-300">
+                          {room.settings.botCount === 0 ? '0体 (PvPのみ)' : `${room.settings.botCount}体`}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1">
+                      {[120, 180, 300].map((sec) => (
+                        <button
+                          key={sec}
+                          type="button"
+                          disabled={!isHost}
+                          onClick={() => onUpdateSettings({ durationSec: sec })}
+                          className={`px-2 py-1 rounded text-xs font-mono-num font-bold border ${
+                            room.settings.durationSec === sec
+                              ? 'bg-amber-500/20 border-amber-400 text-amber-200'
+                              : 'bg-slate-900 border-slate-700 text-slate-400'
+                          } ${isHost ? 'cursor-pointer' : 'opacity-80 cursor-default'}`}
+                        >
+                          {sec / 60}分
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Stage Selector Row */}
+                <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-800/80">
+                  <span className="text-[11px] font-bold text-slate-400 mr-1">ステージ:</span>
+                  {ARENA_STAGES.map((st) => {
+                    const active = (room.settings.stageId ?? 'standard') === st.id;
+                    return (
+                      <button
+                        key={st.id}
+                        type="button"
+                        disabled={!isHost}
+                        onClick={() => onUpdateSettings({ stageId: st.id })}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors ${
+                          active
+                            ? 'bg-amber-500/20 border-amber-400 text-white'
+                            : 'bg-slate-900 border-slate-700 text-slate-400'
+                        } ${isHost ? 'cursor-pointer hover:border-slate-500' : 'opacity-85 cursor-default'}`}
+                      >
+                        <span>{st.jpName}</span>
+                        <span
+                          className="ml-1.5 text-[10px] font-semibold"
+                          style={{ color: st.accentColor }}
+                        >
+                          ({st.badge})
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 

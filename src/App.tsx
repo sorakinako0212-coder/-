@@ -2,10 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { DEFAULT_LOADOUT, WEAPON_BY_ID } from './data/weapons';
 import { ARMOR_BY_ID } from './data/armors';
 import { GADGET_BY_ID } from './data/gadgets';
+import { isStageId } from './data/arenaLayout';
 import {
   ArmorDef,
   ArmorLoadoutMap,
   ArmorSlotId,
+  ArenaStageId,
   ControlSettings,
   DamageIndicator,
   GadgetDef,
@@ -131,6 +133,7 @@ const DEFAULT_SETTINGS: ControlSettings = {
   touchButtonPositions: { ...DEFAULT_TOUCH_BUTTON_POSITIONS },
   botHpMatch: false,
   gameMode: 'wave',
+  stageId: 'standard',
   invertY: false,
   touchMode: 'auto',
 };
@@ -229,6 +232,7 @@ function loadInitialSettings(): ControlSettings {
         parsed.gameMode === 'free_for_all'
           ? parsed.gameMode
           : 'wave',
+      stageId: isStageId(parsed.stageId) ? parsed.stageId : 'standard',
       invertY: Boolean(parsed.invertY),
       touchMode:
         parsed.touchMode === 'on' || parsed.touchMode === 'off' || parsed.touchMode === 'auto'
@@ -409,6 +413,7 @@ export default function App() {
   const [killFeed, setKillFeed] = useState<MpKillFeedEntry[]>([]);
   const [gameOverStats, setGameOverStats] = useState<MatchResultStats>({
     gameMode: 'wave',
+    stageId: 'standard',
     wave: 1,
     score: 0,
     kills: 0,
@@ -641,6 +646,7 @@ export default function App() {
               localTeam: msg.localTeam,
               roomCode: msg.room.roomCode,
               mode: msg.room.settings.mode,
+              stageId: msg.room.settings.stageId ?? 'standard',
               durationSec: msg.room.settings.durationSec,
               spawn: msg.spawn,
               actors: msg.actors,
@@ -654,6 +660,7 @@ export default function App() {
               localTeam: msg.localTeam,
               roomCode: msg.room.roomCode,
               mode: msg.room.settings.mode,
+              stageId: msg.room.settings.stageId ?? 'standard',
               durationSec: msg.room.settings.durationSec,
               spawn: msg.spawn,
               actors: msg.actors,
@@ -795,6 +802,13 @@ export default function App() {
   const handleSelectGameMode = useCallback(
     (mode: GameMode) => {
       handleUpdateSettings({ ...settings, gameMode: mode });
+    },
+    [settings, handleUpdateSettings],
+  );
+
+  const handleSelectStage = useCallback(
+    (stageId: ArenaStageId) => {
+      handleUpdateSettings({ ...settings, stageId });
     },
     [settings, handleUpdateSettings],
   );
@@ -1209,8 +1223,10 @@ export default function App() {
       {phase === 'title' && (
         <TitleScreen
           gameMode={settings.gameMode}
+          stageId={settings.stageId}
           currency={currency}
           onSelectGameMode={handleSelectGameMode}
+          onSelectStage={handleSelectStage}
           onStart={handleStart}
           onOpenMultiplayer={() => {
             setMpError(null);
