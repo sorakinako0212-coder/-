@@ -25,6 +25,8 @@ import {
   ARMOR_SLOT_METADATA,
   computeArmorBonuses,
   getArmorsBySlot,
+  STATUS_AILMENT_LABELS,
+  STATUS_AILMENT_ORDER,
 } from '../data/armors';
 import { GADGETS, GADGET_BY_ID, GADGET_CATEGORY_META } from '../data/gadgets';
 import { RANK_STYLES } from '../data/weapons';
@@ -133,11 +135,30 @@ export const ShopArmorModal: React.FC<ShopArmorModalProps> = ({
         color: 'text-cyan-300',
       });
     }
-    if (armor.stats.statusImmune) {
+    if (armor.stats.statusImmunities && armor.stats.statusImmunities.length > 0) {
       entries.push({
-        label: '特殊効果',
-        value: '状態異常完全無効',
+        label: '無効化',
+        value: armor.stats.statusImmunities.map((a) => STATUS_AILMENT_LABELS[a]).join('・'),
         color: 'text-teal-300',
+      });
+    }
+    if (armor.stats.statusReductions) {
+      const redParts = STATUS_AILMENT_ORDER.filter((a) => (armor.stats.statusReductions?.[a] ?? 0) > 0).map(
+        (a) => `${STATUS_AILMENT_LABELS[a]}-${armor.stats.statusReductions![a]}%`,
+      );
+      if (redParts.length > 0) {
+        entries.push({
+          label: '耐性軽減',
+          value: redParts.join(' / '),
+          color: 'text-sky-300',
+        });
+      }
+    }
+    if (armor.stats.statusResistPct) {
+      entries.push({
+        label: '全異常耐性',
+        value: `-${armor.stats.statusResistPct}%`,
+        color: 'text-teal-200',
       });
     }
     if (armor.stats.doubleJump) {
@@ -281,11 +302,28 @@ export const ShopArmorModal: React.FC<ShopArmorModalProps> = ({
                     +{totals.bonusShield}
                   </span>
                 </div>
-                {totals.statusImmune && (
+                {totals.statusImmunities.length > 0 && (
                   <div className="px-2 py-0.5 rounded bg-teal-950/70 border border-teal-400/60 text-teal-200 font-sans font-bold">
-                    状態異常無効
+                    無効: {totals.statusImmunities.map((a) => STATUS_AILMENT_LABELS[a]).join('・')}
                   </div>
                 )}
+                {(() => {
+                  const redEntries = STATUS_AILMENT_ORDER.filter(
+                    (a) => totals.statusReductions[a] > 0 && totals.statusReductions[a] < 100,
+                  );
+                  if (redEntries.length === 0) return null;
+                  const maxRed = Math.max(...redEntries.map((a) => totals.statusReductions[a]));
+                  return (
+                    <div
+                      className="px-2 py-0.5 rounded bg-sky-950/70 border border-sky-400/60 text-sky-200 font-sans font-bold"
+                      title={redEntries
+                        .map((a) => `${STATUS_AILMENT_LABELS[a]}-${totals.statusReductions[a]}%`)
+                        .join(' / ')}
+                    >
+                      状態異常軽減 最大-{maxRed}%
+                    </div>
+                  );
+                })()}
                 {totals.doubleJump && (
                   <div className="px-2 py-0.5 rounded bg-violet-950/70 border border-violet-400/60 text-violet-200 font-sans font-bold">
                     二段ジャンプ

@@ -4,7 +4,32 @@ import type {
   ArmorLoadoutMap,
   ArmorSlotId,
   ArmorSlotMetadata,
+  StatusAilmentId,
 } from '../types/game.ts';
+
+export const STATUS_AILMENT_ORDER: StatusAilmentId[] = [
+  'burn',
+  'bleed',
+  'slow',
+  'noJump',
+  'blind',
+  'sensDown',
+  'atkWeak',
+  'electrify',
+  'halveAmmo',
+];
+
+export const STATUS_AILMENT_LABELS: Record<StatusAilmentId, string> = {
+  burn: '燃焼',
+  bleed: '出血',
+  slow: '鈍足',
+  noJump: '跳躍封じ',
+  blind: '失明',
+  sensDown: '感度低下',
+  atkWeak: '攻撃低下',
+  electrify: '帯電',
+  halveAmmo: '弾薬半減',
+};
 
 export const ARMOR_SLOT_METADATA: ArmorSlotMetadata[] = [
   {
@@ -117,9 +142,16 @@ export const ARMORS: ArmorDef[] = [
     steelCost: 46,
     primaryColor: '#064e3b',
     accentColor: '#2dd4bf',
-    stats: { bonusHp: 85, bonusShield: 55, statusImmune: true },
-    traitLabel: '完全状態異常無効 · 浄化フィルタ',
-    description: '神経・視界・呼吸を保護する特殊浄化ヘルム。燃焼・出血・鈍足・失明・帯電などの状態異常を完全に無効化する。',
+    stats: {
+      bonusHp: 85,
+      bonusShield: 55,
+      statusImmunities: ['blind'],
+      statusReductions: { burn: 45, bleed: 45 },
+      statusResistPct: 10,
+    },
+    traitLabel: '失明無効 · 燃焼/出血45%軽減 · 状態異常10%軽減',
+    description:
+      '神経・視界・呼吸を保護する特殊浄化ヘルム。失明を完全に無効化し、燃焼・出血を45%軽減、その他の状態異常も10%軽減する。',
   },
   {
     id: 'head_sky_falcon',
@@ -173,9 +205,17 @@ export const ARMORS: ArmorDef[] = [
     steelCost: 128,
     primaryColor: '#1e1b4b',
     accentColor: '#f472b6',
-    stats: { statusImmune: true, doubleJump: true, damagePct: 24, bonusHp: 120, bonusShield: 90 },
-    traitLabel: '状態異常無効 + ダブルジャンプ · 極致',
-    description: '時空制御回路を組み込んだ究極の頂点ヘルム。状態異常の完全無効化と空中二段跳躍、絶大な攻撃力を同時に付与する。',
+    stats: {
+      statusImmunities: ['blind', 'sensDown'],
+      statusResistPct: 20,
+      doubleJump: true,
+      damagePct: 24,
+      bonusHp: 120,
+      bonusShield: 90,
+    },
+    traitLabel: '失明/感度低下無効 · 状態異常20%軽減 + 二段跳躍',
+    description:
+      '時空制御回路を組み込んだ究極の頂点ヘルム。失明・感度低下の完全無効化と全状態異常20%軽減、空中二段跳躍、絶大な攻撃力を同時に付与する。',
   },
 
   // =====================================================
@@ -261,9 +301,17 @@ export const ARMORS: ArmorDef[] = [
     steelCost: 50,
     primaryColor: '#065f46',
     accentColor: '#34d399',
-    stats: { statusImmune: true, bonusHp: 135, bonusShield: 90, moveSpeedPct: 6 },
-    traitLabel: '完全状態異常無効 · 対デバフ遮断',
-    description: 'あらゆる毒素・電磁波・精神干渉を遮断する防護胴鎧。状態異常を完全無効化し耐久力も底上げする。',
+    stats: {
+      statusImmunities: ['burn'],
+      statusReductions: { bleed: 50, atkWeak: 35 },
+      statusResistPct: 10,
+      bonusHp: 135,
+      bonusShield: 90,
+      moveSpeedPct: 6,
+    },
+    traitLabel: '燃焼無効 · 出血50%/攻撃低下35%軽減',
+    description:
+      '高熱・毒素・衝撃干渉を遮断する防護胴鎧。燃焼を完全無効化し、出血を50%・攻撃力低下を35%・その他状態異常を10%軽減しつつ耐久力も底上げする。',
   },
   {
     id: 'chest_zephyr_jetpack',
@@ -303,9 +351,18 @@ export const ARMORS: ArmorDef[] = [
     steelCost: 132,
     primaryColor: '#1e1b4b',
     accentColor: '#2dd4bf',
-    stats: { statusImmune: true, bonusHp: 240, bonusShield: 140, damagePct: 48, reloadPct: 14 },
-    traitLabel: '状態異常無効 + HP+240 · 聖域護壁',
-    description: '負の干渉を一切寄せ付けない聖域の鎧。完全状態異常無効に加え、破格のHP・シールド・火力を兼備する。',
+    stats: {
+      statusImmunities: ['burn', 'bleed'],
+      statusReductions: { atkWeak: 45 },
+      statusResistPct: 20,
+      bonusHp: 240,
+      bonusShield: 140,
+      damagePct: 48,
+      reloadPct: 14,
+    },
+    traitLabel: '燃焼/出血無効 · 攻撃低下45%軽減 + HP+240',
+    description:
+      '持続ダメージを遮断する聖域の鎧。燃焼・出血の完全無効化と攻撃低下45%・全状態異常20%軽減に加え、破格のHP・シールド・火力を兼備する。',
   },
 
   // =====================================================
@@ -391,9 +448,15 @@ export const ARMORS: ArmorDef[] = [
     steelCost: 50,
     primaryColor: '#0f172a',
     accentColor: '#2dd4bf',
-    stats: { statusImmune: true, damagePct: 36, reloadPct: 20 },
-    traitLabel: '完全状態異常無効 · 神経保護籠手',
-    description: '帯電・鈍足・弱体化を神経パルスで打ち消す特殊籠手。全状態異常を無効化しつつ火力と装填を高める。',
+    stats: {
+      statusImmunities: ['sensDown'],
+      statusReductions: { electrify: 40, atkWeak: 35, halveAmmo: 40 },
+      damagePct: 36,
+      reloadPct: 20,
+    },
+    traitLabel: '感度低下無効 · 帯電40%/攻撃低下35%/弾半減40%軽減',
+    description:
+      '照準ブレや武装ジャムを神経パルスで和らげる特殊籠手。感度低下を無効化し、帯電(40%)・攻撃低下(35%)・弾薬半減(40%)を軽減しつつ火力と装填を高める。',
   },
   {
     id: 'arms_skyhook_bracer',
@@ -433,9 +496,18 @@ export const ARMORS: ArmorDef[] = [
     steelCost: 120,
     primaryColor: '#312e81',
     accentColor: '#fde047',
-    stats: { statusImmune: true, bonusHp: 150, damagePct: 56, reloadPct: 28, bonusShield: 75 },
-    traitLabel: '状態異常無効 + HP/火力極大強化',
-    description: '聖騎士の祝福を宿す最高峰パワードアーム。状態異常を完全に無効化し、圧倒的な耐久と火力を引き出す。',
+    stats: {
+      statusImmunities: ['atkWeak', 'halveAmmo'],
+      statusReductions: { electrify: 50 },
+      statusResistPct: 15,
+      bonusHp: 150,
+      damagePct: 56,
+      reloadPct: 28,
+      bonusShield: 75,
+    },
+    traitLabel: '攻撃低下/弾半減無効 · 帯電50%軽減 + 火力極大強化',
+    description:
+      '聖騎士の祝福を宿す最高峰パワードアーム。攻撃力低下と弾薬半減を完全無効化し、帯電を50%・その他状態異常を15%軽減しつつ圧倒的な耐久と火力を引き出す。',
   },
 
   // =====================================================
@@ -535,9 +607,16 @@ export const ARMORS: ArmorDef[] = [
     steelCost: 70,
     primaryColor: '#064e3b',
     accentColor: '#2dd4bf',
-    stats: { statusImmune: true, moveSpeedPct: 22, jumpPct: 22, bonusHp: 100 },
-    traitLabel: '完全状態異常無効 + 高機動脚',
-    description: 'アース放電機構によりあらゆる状態異常や跳躍封じを即座に中和する浄化脚甲。鈍足すら寄せ付けない。',
+    stats: {
+      statusImmunities: ['noJump'],
+      statusReductions: { slow: 50, electrify: 30 },
+      moveSpeedPct: 22,
+      jumpPct: 22,
+      bonusHp: 100,
+    },
+    traitLabel: '跳躍封じ無効 · 鈍足50%/帯電30%軽減 + 高機動',
+    description:
+      'アース放電機構によりジャンプ無効を完全遮断し、鈍足効果を50%・帯電を30%軽減する浄化脚甲。',
   },
   {
     id: 'legs_leviathan_stomp',
@@ -563,9 +642,17 @@ export const ARMORS: ArmorDef[] = [
     steelCost: 124,
     primaryColor: '#3b0764',
     accentColor: '#38bdf8',
-    stats: { doubleJump: true, jumpPct: 44, moveSpeedPct: 32, statusImmune: true, bonusHp: 90 },
-    traitLabel: 'ダブルジャンプ + 跳躍+44% + 状態異常無効',
-    description: '天空を翔ける戦乙女の究極脚装。空中二段跳躍・超跳躍・爆速移動に加え、完全状態異常無効まで備える至高の一品。',
+    stats: {
+      doubleJump: true,
+      jumpPct: 44,
+      moveSpeedPct: 32,
+      statusImmunities: ['slow', 'noJump'],
+      statusResistPct: 15,
+      bonusHp: 90,
+    },
+    traitLabel: '鈍足/跳躍封じ無効 · 状態異常15%軽減 + 二段跳躍',
+    description:
+      '天空を翔ける戦乙女の究極脚装。空中二段跳躍・超跳躍・爆速移動に加え、鈍足と跳躍封じを完全無効化しその他の状態異常も15%軽減する。',
   },
 ];
 
@@ -595,8 +682,20 @@ export function computeArmorBonuses(armorLoadout: ArmorLoadoutMap): ArmorBonusTo
   let reloadPct = 0;
   let bonusHp = 0;
   let bonusShield = 0;
-  let statusImmune = false;
   let doubleJump = false;
+  let generalResistPct = 0;
+  const immuneSet = new Set<StatusAilmentId>();
+  const rawReductions: Record<StatusAilmentId, number> = {
+    burn: 0,
+    bleed: 0,
+    slow: 0,
+    noJump: 0,
+    blind: 0,
+    sensDown: 0,
+    atkWeak: 0,
+    electrify: 0,
+    halveAmmo: 0,
+  };
 
   (['head', 'chest', 'arms', 'legs'] as ArmorSlotId[]).forEach((slot) => {
     const id = armorLoadout[slot];
@@ -609,9 +708,39 @@ export function computeArmorBonuses(armorLoadout: ArmorLoadoutMap): ArmorBonusTo
     reloadPct += armor.stats.reloadPct ?? 0;
     bonusHp += armor.stats.bonusHp ?? 0;
     bonusShield += armor.stats.bonusShield ?? 0;
-    if (armor.stats.statusImmune) statusImmune = true;
+    generalResistPct += armor.stats.statusResistPct ?? 0;
+    if (armor.stats.statusImmunities) {
+      for (const ailment of armor.stats.statusImmunities) {
+        immuneSet.add(ailment);
+      }
+    }
+    if (armor.stats.statusReductions) {
+      for (const ailment of STATUS_AILMENT_ORDER) {
+        const pct = armor.stats.statusReductions[ailment];
+        if (pct) rawReductions[ailment] += pct;
+      }
+    }
     if (armor.stats.doubleJump) doubleJump = true;
   });
+
+  const statusReductions: Record<StatusAilmentId, number> = {
+    burn: 0,
+    bleed: 0,
+    slow: 0,
+    noJump: 0,
+    blind: 0,
+    sensDown: 0,
+    atkWeak: 0,
+    electrify: 0,
+    halveAmmo: 0,
+  };
+  for (const ailment of STATUS_AILMENT_ORDER) {
+    if (immuneSet.has(ailment)) {
+      statusReductions[ailment] = 100;
+    } else {
+      statusReductions[ailment] = Math.min(70, rawReductions[ailment] + generalResistPct);
+    }
+  }
 
   return {
     moveSpeedMult: 1 + movePct / 100,
@@ -620,7 +749,16 @@ export function computeArmorBonuses(armorLoadout: ArmorLoadoutMap): ArmorBonusTo
     reloadSpeedMult: 1 + reloadPct / 100,
     bonusHp,
     bonusShield,
-    statusImmune,
+    statusImmunities: STATUS_AILMENT_ORDER.filter((a) => immuneSet.has(a)),
+    statusReductions,
     doubleJump,
   };
+}
+
+export function getStatusAilmentScale(
+  bonuses: ArmorBonusTotals,
+  ailment: StatusAilmentId,
+): number {
+  const red = bonuses.statusReductions[ailment] ?? 0;
+  return Math.max(0, 1 - red / 100);
 }

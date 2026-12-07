@@ -116,7 +116,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
                 }`}
               >
                 <span className="font-mono-num">[{sakuraCount}/3]</span>
-                <span>合体双剣＋《黒桜・再生》＋《赫桜・破壊》: 帯電が状態異常無効を貫通(持続2秒) & リロード後5s 敵エイムアシスト完全無視</span>
+                <span>合体双剣＋《黒桜・再生》＋《赫桜・破壊》: 帯電が状態異常軽減を貫通(最低2秒保証) & リロード後5s 敵エイムアシスト完全無視</span>
               </div>
               <div
                 className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border ${

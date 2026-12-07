@@ -20,6 +20,7 @@ import {
   WeaponSlotId,
 } from '../types/game';
 import { RANK_STYLES, SLOT_METADATA, WEAPON_BY_ID } from '../data/weapons';
+import { STATUS_AILMENT_LABELS } from '../data/armors';
 import { GADGET_BY_ID } from '../data/gadgets';
 import type { MpKillFeedEntry } from '../types/multiplayer';
 
@@ -193,7 +194,7 @@ export const HUD: React.FC<HUDProps> = ({
         hud.fatalErrorEquipped ||
         (hud.fatalDamageCutTimer ?? 0) > 0.05 ||
         hud.deadlyAccessBurstActive ||
-        hud.statusImmune ||
+        ((hud.statusImmunities?.length ?? 0) > 0 || (hud.maxStatusResistPct ?? 0) > 0) ||
         hud.doubleJumpEnabled ||
         (hud.bloodlustTimer ?? 0) > 0.05 ||
         (hud.blinkSpeedTimer ?? 0) > 0.05 ||
@@ -209,9 +210,17 @@ export const HUD: React.FC<HUDProps> = ({
         (hud.noJumpTimer ?? 0) > 0.05 ||
         (hud.isScoped && activeWeapon.special === 'shotgun_lifesteal')) && (
         <div className="fixed top-24 [@media(max-height:520px)]:top-16 left-1/2 -translate-x-1/2 z-20 flex flex-wrap justify-center items-center gap-2 pointer-events-none">
-          {hud.statusImmune && (
+          {((hud.statusImmunities?.length ?? 0) > 0 || (hud.maxStatusResistPct ?? 0) > 0) && (
             <div className="px-2.5 py-0.5 rounded-lg bg-[#081d1c]/92 border border-teal-400/75 text-teal-200 text-[11px] font-mono-num font-bold shadow-md whitespace-nowrap">
-              状態異常完全無効
+              {(hud.statusImmunities?.length ?? 0) > 0
+                ? `無効: ${hud.statusImmunities!.map((a) => STATUS_AILMENT_LABELS[a]).join('・')}`
+                : ''}
+              {(hud.statusImmunities?.length ?? 0) > 0 && (hud.maxStatusResistPct ?? 0) > 0
+                ? ' / '
+                : ''}
+              {(hud.maxStatusResistPct ?? 0) > 0
+                ? `耐性軽減 最大-${hud.maxStatusResistPct}%`
+                : ''}
             </div>
           )}
           {hud.doubleJumpEnabled && (

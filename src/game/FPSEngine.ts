@@ -18,11 +18,16 @@ import {
   MatchResultStats,
   ScoreboardEntry,
   SlotAmmoState,
+  StatusAilmentId,
   WeaponDef,
   WeaponSlotId,
 } from '../types/game';
 import { computeWeaponSetBonuses, RANK_STYLES, WEAPON_BY_ID, WEAPONS, type WeaponSetBonusState } from '../data/weapons';
-import { computeArmorBonuses, pickRandomHighRankArmorLoadout } from '../data/armors';
+import {
+  computeArmorBonuses,
+  getStatusAilmentScale,
+  pickRandomHighRankArmorLoadout,
+} from '../data/armors';
 import { GADGET_BY_ID } from '../data/gadgets';
 import { soundEngine } from '../audio/soundEngine';
 import { createProceduralTextures, ProceduralTextures } from './textures';
@@ -952,14 +957,13 @@ export class FPSEngine {
     }
   }
 
-  private getStatusResistScale(): number {
-    if (this.armorBonuses.statusImmune) return 0;
-    return 1.0;
+  private getStatusScale(ailment: StatusAilmentId): number {
+    return getStatusAilmentScale(this.armorBonuses, ailment);
   }
 
   private applyPlayerBurn(duration: number, dps: number, ownerId: number, ownerTeam: number) {
-    if (this.armorBonuses.statusImmune) return;
-    const scale = this.getStatusResistScale();
+    const scale = this.getStatusScale('burn');
+    if (scale <= 0) return;
     this.playerBurnTimer = Math.max(this.playerBurnTimer, duration * scale);
     this.playerBurnDps = Math.max(1, dps * scale);
     this.playerBurnOwnerId = ownerId;
@@ -967,8 +971,8 @@ export class FPSEngine {
   }
 
   private applyPlayerBleed(duration: number, dps: number, ownerId: number, ownerTeam: number) {
-    if (this.armorBonuses.statusImmune) return;
-    const scale = this.getStatusResistScale();
+    const scale = this.getStatusScale('bleed');
+    if (scale <= 0) return;
     this.playerBleedTimer = Math.max(this.playerBleedTimer, duration * scale);
     this.playerBleedDps = Math.max(1, dps * scale);
     this.playerBleedOwnerId = ownerId;
@@ -976,28 +980,32 @@ export class FPSEngine {
   }
 
   private applyPlayerBlind(duration: number) {
-    if (this.armorBonuses.statusImmune) return;
-    this.playerBlindTimer = Math.max(this.playerBlindTimer, duration * this.getStatusResistScale());
+    const scale = this.getStatusScale('blind');
+    if (scale <= 0) return;
+    this.playerBlindTimer = Math.max(this.playerBlindTimer, duration * scale);
   }
 
   private applyPlayerSlow(duration: number) {
-    if (this.armorBonuses.statusImmune) return;
-    this.playerSlowTimer = Math.max(this.playerSlowTimer, duration * this.getStatusResistScale());
+    const scale = this.getStatusScale('slow');
+    if (scale <= 0) return;
+    this.playerSlowTimer = Math.max(this.playerSlowTimer, duration * scale);
   }
 
   private applyPlayerNoJump(duration: number) {
-    if (this.armorBonuses.statusImmune) return;
-    this.playerNoJumpTimer = Math.max(this.playerNoJumpTimer, duration * this.getStatusResistScale());
+    const scale = this.getStatusScale('noJump');
+    if (scale <= 0) return;
+    this.playerNoJumpTimer = Math.max(this.playerNoJumpTimer, duration * scale);
   }
 
   private applyPlayerSensDown(duration: number) {
-    if (this.armorBonuses.statusImmune) return;
-    this.playerSensDownTimer = Math.max(this.playerSensDownTimer, duration * this.getStatusResistScale());
+    const scale = this.getStatusScale('sensDown');
+    if (scale <= 0) return;
+    this.playerSensDownTimer = Math.max(this.playerSensDownTimer, duration * scale);
   }
 
   private applyPlayerWeak(duration: number, rawMult: number) {
-    if (this.armorBonuses.statusImmune) return;
-    const scale = this.getStatusResistScale();
+    const scale = this.getStatusScale('atkWeak');
+    if (scale <= 0) return;
     const effectiveMult = 1 - (1 - rawMult) * scale;
     this.playerWeakTimer = Math.max(this.playerWeakTimer, duration * scale);
     this.playerWeakMult = Math.min(this.playerWeakMult, effectiveMult);
@@ -1230,16 +1238,20 @@ export class FPSEngine {
     if (shieldGain > 0) this.shield = Math.min(this.maxShield, this.shield + shieldGain);
     else this.shield = Math.min(this.maxShield, this.shield);
 
-    if (this.armorBonuses.statusImmune) {
-      this.playerBurnTimer = 0;
-      this.playerBleedTimer = 0;
+    if (this.getStatusScale('burn') <= 0) this.playerBurnTimer = 0;
+    if (this.getStatusScale('bleed') <= 0) this.playerBleedTimer = 0;
+    if (this.getStatusScale('blind') <= 0) {
       this.playerBlindTimer = 0;
       this.playerSoftBlindTimer = 0;
-      this.playerSlowTimer = 0;
-      this.playerNoJumpTimer = 0;
-      this.playerSensDownTimer = 0;
+    }
+    if (this.getStatusScale('slow') <= 0) this.playerSlowTimer = 0;
+    if (this.getStatusScale('noJump') <= 0) this.playerNoJumpTimer = 0;
+    if (this.getStatusScale('sensDown') <= 0) this.playerSensDownTimer = 0;
+    if (this.getStatusScale('atkWeak') <= 0) {
       this.playerWeakTimer = 0;
       this.playerWeakMult = 1;
+    }
+    if (this.getStatusScale('electrify') <= 0) {
       this.clearPlayerElectrified();
     }
     if (this.isGrounded) {
@@ -1296,7 +1308,7 @@ export class FPSEngine {
     }
     const base = 0.0036 * this.settings.lookSensitivity * this.settings.touchSensitivity;
     const debuffSensMult =
-      this.playerSensDownTimer > 0 ? 1 - (1 - 0.22) * this.getStatusResistScale() : 1.0;
+      this.playerSensDownTimer > 0 ? 1 - (1 - 0.22) * this.getStatusScale('sensDown') : 1.0;
     const mult =
       (this.isScoped ? this.settings.adsSensitivity : 1.0) *
       this.getAimFrictionScale() *
@@ -2763,11 +2775,13 @@ export class FPSEngine {
         }
 
         if (w.special === 'cryo') {
-          enemy.slowTimer = 3.2;
+          const s = getStatusAilmentScale(enemy.armorBonuses, 'slow');
+          if (s > 0) enemy.slowTimer = Math.max(enemy.slowTimer, 3.2 * s);
         }
 
         if (w.special === 'cyan_frost') {
-          enemy.slowTimer = Math.max(enemy.slowTimer, 2.4);
+          const s = getStatusAilmentScale(enemy.armorBonuses, 'slow');
+          if (s > 0) enemy.slowTimer = Math.max(enemy.slowTimer, 2.4 * s);
           this.shield = Math.min(this.maxShield, this.shield + 2);
           if (this.isMultiplayer) {
             this.mpHealAccumShield += 2;
@@ -2775,7 +2789,8 @@ export class FPSEngine {
         }
 
         if (w.special === 'cyan_echo') {
-          enemy.slowTimer = Math.max(enemy.slowTimer, 1.8);
+          const s = getStatusAilmentScale(enemy.armorBonuses, 'slow');
+          if (s > 0) enemy.slowTimer = Math.max(enemy.slowTimer, 1.8 * s);
           this.triggerChainLightning(
             enemy,
             hit.point,
@@ -2789,29 +2804,37 @@ export class FPSEngine {
         }
 
         if (w.special === 'cyan_nova') {
-          enemy.slowTimer = Math.max(enemy.slowTimer, 3.0);
+          const s = getStatusAilmentScale(enemy.armorBonuses, 'slow');
+          if (s > 0) enemy.slowTimer = Math.max(enemy.slowTimer, 3.0 * s);
         }
 
         if (w.special === 'prototype_dlxxxvi') {
-          enemy.slowTimer = Math.max(enemy.slowTimer, 4.2);
+          const s = getStatusAilmentScale(enemy.armorBonuses, 'slow');
+          if (s > 0) enemy.slowTimer = Math.max(enemy.slowTimer, 4.2 * s);
         }
 
         if (w.special === 'wind_blind') {
-          enemy.blindTimer = 3.2;
+          const s = getStatusAilmentScale(enemy.armorBonuses, 'blind');
+          if (s > 0) enemy.blindTimer = Math.max(enemy.blindTimer, 3.2 * s);
           _v2.set(enemy.pos.x, enemy.pos.y + enemy.rig.height * 0.85, enemy.pos.z);
           this.spawnParticles(_v2, 7, tracerColor, 4.5);
         }
 
         if (w.special === 'sens_down') {
-          enemy.sensDownTimer = 4.5;
+          const s = getStatusAilmentScale(enemy.armorBonuses, 'sensDown');
+          if (s > 0) enemy.sensDownTimer = Math.max(enemy.sensDownTimer, 4.5 * s);
           _v2.set(enemy.pos.x, enemy.pos.y + enemy.rig.height * 0.85, enemy.pos.z);
           this.spawnParticles(_v2, 8, tracerColor, 5);
         }
 
         if (w.special === 'atk_halve' || w.special === 'atk_weaken_33') {
-          const wMult = w.special === 'atk_weaken_33' ? 0.67 : 0.5;
-          enemy.atkWeakTimer = Math.max(enemy.atkWeakTimer, 5.0);
-          enemy.atkWeakMult = Math.min(enemy.atkWeakMult, wMult);
+          const s = getStatusAilmentScale(enemy.armorBonuses, 'atkWeak');
+          if (s > 0) {
+            const rawMult = w.special === 'atk_weaken_33' ? 0.67 : 0.5;
+            const effMult = 1 - (1 - rawMult) * s;
+            enemy.atkWeakTimer = Math.max(enemy.atkWeakTimer, 5.0 * s);
+            enemy.atkWeakMult = Math.min(enemy.atkWeakMult, effMult);
+          }
           _v2.set(enemy.pos.x, enemy.pos.y + enemy.rig.height * 0.55, enemy.pos.z);
           this.spawnParticles(_v2, 8, tracerColor, 4.5);
         }
@@ -4406,20 +4429,25 @@ export class FPSEngine {
     }
 
     if (special === 'cyan_nova') {
-      enemy.slowTimer = Math.max(enemy.slowTimer, 3.0);
+      const s = getStatusAilmentScale(enemy.armorBonuses, 'slow');
+      if (s > 0) enemy.slowTimer = Math.max(enemy.slowTimer, 3.0 * s);
     }
     if (special === 'cyan_frost') {
-      enemy.slowTimer = Math.max(enemy.slowTimer, 2.4);
+      const s = getStatusAilmentScale(enemy.armorBonuses, 'slow');
+      if (s > 0) enemy.slowTimer = Math.max(enemy.slowTimer, 2.4 * s);
     }
     if (special === 'cyan_echo') {
-      enemy.slowTimer = Math.max(enemy.slowTimer, 1.8);
+      const s = getStatusAilmentScale(enemy.armorBonuses, 'slow');
+      if (s > 0) enemy.slowTimer = Math.max(enemy.slowTimer, 1.8 * s);
     }
 
     if (special === 'deadly_access') {
-      enemy.slowTimer = Math.max(enemy.slowTimer, 4.5);
-      enemy.sensDownTimer = Math.max(enemy.sensDownTimer, 4.5);
+      const sSlow = getStatusAilmentScale(enemy.armorBonuses, 'slow');
+      const sSens = getStatusAilmentScale(enemy.armorBonuses, 'sensDown');
+      if (sSlow > 0) enemy.slowTimer = Math.max(enemy.slowTimer, 4.5 * sSlow);
+      if (sSens > 0) enemy.sensDownTimer = Math.max(enemy.sensDownTimer, 4.5 * sSens);
       _v2.set(enemy.pos.x, enemy.pos.y + enemy.rig.height * 0.72, enemy.pos.z);
-      this.spawnParticles(_v2, 6, new THREE.Color(0xf43f5e), 5.0);
+      this.spawnParticles(_v2, 6, new THREE.Color(0x2563eb), 5.0);
     }
 
     if (special === 'fatal_disaster') {
@@ -4430,11 +4458,12 @@ export class FPSEngine {
       );
       this.attachFatalBombMarker(enemy);
       _v2.set(enemy.pos.x, enemy.pos.y + enemy.rig.height * 0.65, enemy.pos.z);
-      this.spawnParticles(_v2, 7, new THREE.Color(0xf43f5e), 5.5);
+      this.spawnParticles(_v2, 7, new THREE.Color(0x2563eb), 5.5);
     }
 
     if (special === 'prototype_spring' && Math.random() < 0.33) {
-      enemy.sensDownTimer = Math.max(enemy.sensDownTimer, 4.2);
+      const s = getStatusAilmentScale(enemy.armorBonuses, 'sensDown');
+      if (s > 0) enemy.sensDownTimer = Math.max(enemy.sensDownTimer, 4.2 * s);
       _v2.set(enemy.pos.x, enemy.pos.y + enemy.rig.height * 0.85, enemy.pos.z);
       this.spawnParticles(_v2, 8, new THREE.Color(0x7b68ee), 5);
     }
@@ -4442,8 +4471,10 @@ export class FPSEngine {
     if (special === 'crimson_lightning') {
       const attackerHasSakuraSet =
         attackerId === 0 && this.getWeaponSetBonuses().sakuraResist;
-      if (!enemy.armorBonuses.statusImmune || attackerHasSakuraSet) {
-        const electrifyDur = attackerHasSakuraSet ? 2.0 : 4.0;
+      const rawScale = getStatusAilmentScale(enemy.armorBonuses, 'electrify');
+      const effScale = attackerHasSakuraSet ? Math.max(0.5, rawScale) : rawScale;
+      if (effScale > 0) {
+        const electrifyDur = Math.max(0.2, 4.0 * effScale);
         enemy.electrifiedWeaponId = enemy.weapon.id;
         enemy.electrifiedTimer = Math.max(enemy.electrifiedTimer, electrifyDur);
         enemy.isWindingUp = false;
@@ -4456,31 +4487,42 @@ export class FPSEngine {
     }
 
     if (special === 'burn') {
-      enemy.burnTimer = burnDpsOverride && burnDpsOverride > 20 ? 3.5 : 2.6;
-      enemy.burnDps = burnDpsOverride ?? 18;
-      enemy.burnOwnerId = attackerId;
-      enemy.burnOwnerTeam = attackerTeam;
+      const s = getStatusAilmentScale(enemy.armorBonuses, 'burn');
+      if (s > 0) {
+        const rawDur = burnDpsOverride && burnDpsOverride > 20 ? 3.5 : 2.6;
+        enemy.burnTimer = Math.max(enemy.burnTimer, rawDur * s);
+        enemy.burnDps = Math.max(1, (burnDpsOverride ?? 18) * s);
+        enemy.burnOwnerId = attackerId;
+        enemy.burnOwnerTeam = attackerTeam;
+      }
     }
 
     if (special === 'slow_bleed') {
-      enemy.slowTimer = Math.max(enemy.slowTimer, 3.8);
-      enemy.bleedTimer = Math.max(enemy.bleedTimer, 4.0);
-      enemy.bleedDps = 26;
-      enemy.bleedOwnerId = attackerId;
-      enemy.bleedOwnerTeam = attackerTeam;
+      const sSlow = getStatusAilmentScale(enemy.armorBonuses, 'slow');
+      const sBleed = getStatusAilmentScale(enemy.armorBonuses, 'bleed');
+      if (sSlow > 0) enemy.slowTimer = Math.max(enemy.slowTimer, 3.8 * sSlow);
+      if (sBleed > 0) {
+        enemy.bleedTimer = Math.max(enemy.bleedTimer, 4.0 * sBleed);
+        enemy.bleedDps = Math.max(1, 26 * sBleed);
+        enemy.bleedOwnerId = attackerId;
+        enemy.bleedOwnerTeam = attackerTeam;
+      }
       _v2.set(enemy.pos.x, enemy.pos.y + enemy.rig.height * 0.6, enemy.pos.z);
       this.spawnParticles(_v2, 7, new THREE.Color(0xe11d48), 5);
     }
 
     if (special === 'prototype_dlxxxvi') {
-      enemy.slowTimer = Math.max(enemy.slowTimer, 4.2);
+      const s = getStatusAilmentScale(enemy.armorBonuses, 'slow');
+      if (s > 0) enemy.slowTimer = Math.max(enemy.slowTimer, 4.2 * s);
       _v2.set(enemy.pos.x, enemy.pos.y + enemy.rig.height * 0.6, enemy.pos.z);
       this.spawnParticles(_v2, 7, new THREE.Color(0x7b68ee), 5);
     }
 
     if (special === 'blind_nojump') {
-      enemy.blindTimer = Math.max(enemy.blindTimer, 3.0);
-      enemy.noJumpTimer = Math.max(enemy.noJumpTimer, 4.5);
+      const sBlind = getStatusAilmentScale(enemy.armorBonuses, 'blind');
+      const sNoJump = getStatusAilmentScale(enemy.armorBonuses, 'noJump');
+      if (sBlind > 0) enemy.blindTimer = Math.max(enemy.blindTimer, 3.0 * sBlind);
+      if (sNoJump > 0) enemy.noJumpTimer = Math.max(enemy.noJumpTimer, 4.5 * sNoJump);
       _v2.set(enemy.pos.x, enemy.pos.y + enemy.rig.height * 0.85, enemy.pos.z);
       this.spawnParticles(_v2, 7, new THREE.Color(0xdc2626), 4.5);
     }
@@ -5197,7 +5239,7 @@ export class FPSEngine {
     const baseSens = 0.0022 * this.settings.lookSensitivity;
     const adsMult = this.isScoped ? this.settings.adsSensitivity : 1.0;
     const debuffSensMult =
-      this.playerSensDownTimer > 0 ? 1 - (1 - 0.22) * this.getStatusResistScale() : 1.0;
+      this.playerSensDownTimer > 0 ? 1 - (1 - 0.22) * this.getStatusScale('sensDown') : 1.0;
     const sens = baseSens * adsMult * this.getAimFrictionScale() * debuffSensMult;
     const ySign = this.settings.invertY ? -1 : 1;
 
@@ -5904,7 +5946,7 @@ export class FPSEngine {
     const guardPenalty = this.getWeaponSetBonuses().fatalError ? 0.58 * 0.5 : 0.58;
     const guardSpeedMult = this.guardTimer > 0 ? 1 - guardPenalty : 1.0;
     const slowSpeedMult =
-      this.playerSlowTimer > 0 ? 1 - (1 - 0.48) * this.getStatusResistScale() : 1.0;
+      this.playerSlowTimer > 0 ? 1 - (1 - 0.48) * this.getStatusScale('slow') : 1.0;
     const crowSpeedMult =
       (this.crowSetBuffTimer > 0 ? 1.3 : 1.0) * (this.cyanSpiritsBuffTimer > 0 ? 1.25 : 1.0);
     const gadgetSpeedMult =
@@ -6279,10 +6321,12 @@ export class FPSEngine {
     applyResist = true,
     pierceImmune = false,
   ) {
-    if (this.armorBonuses.statusImmune && !pierceImmune) return;
+    const rawScale = this.getStatusScale('electrify');
+    const effScale = pierceImmune ? Math.max(0.5, rawScale) : rawScale;
+    if (applyResist && effScale <= 0) return;
     const effectiveDuration = Math.max(
       0.2,
-      duration * (applyResist ? this.getStatusResistScale() : 1),
+      duration * (applyResist ? effScale : 1),
     );
     let targetSlot: WeaponSlotId = this.activeSlot;
     if (weaponId) {
@@ -6303,7 +6347,10 @@ export class FPSEngine {
       this.deadlyAccessAutoFiring = false;
       soundEngine.playElectrifiedJam();
     }
-    const piercedNote = pierceImmune && this.armorBonuses.statusImmune ? '（状態異常無効貫通！）' : '';
+    const piercedNote =
+      pierceImmune && this.armorBonuses.statusReductions.electrify > 0
+        ? '（帯電軽減貫通！）'
+        : '';
     this.statusTip = `⚡ 《帯電》付与${piercedNote}！${targetW.jpName}が${effectiveDuration.toFixed(1)}秒間撃てない！`;
     this.statusTipTimer = 1.6;
     this.pushHudSnapshot();
@@ -7134,9 +7181,9 @@ export class FPSEngine {
   }
 
   private halvePlayerAmmo() {
-    if (this.armorBonuses.statusImmune) return;
+    const resistScale = this.getStatusScale('halveAmmo');
+    if (resistScale <= 0) return;
     let changed = false;
-    const resistScale = this.getStatusResistScale();
     const keepRatio = 1 - 0.5 * resistScale;
     ([1, 2, 3, 4, 5, 6] as WeaponSlotId[]).forEach((slot) => {
       const st = this.slotStates[slot];
@@ -8739,8 +8786,11 @@ export class FPSEngine {
         if (e.isDead || !this.isHostile(0, 1, e.id, e.team)) continue;
         if (e.pos.distanceTo(center) <= def.radius + e.rig.hitRadius) {
           e.stunTimer = Math.max(e.stunTimer, 2.6);
-          e.atkWeakTimer = Math.max(e.atkWeakTimer, 4.5);
-          e.atkWeakMult = Math.min(e.atkWeakMult, 0.5);
+          const sWeak = getStatusAilmentScale(e.armorBonuses, 'atkWeak');
+          if (sWeak > 0) {
+            e.atkWeakTimer = Math.max(e.atkWeakTimer, 4.5 * sWeak);
+            e.atkWeakMult = Math.min(e.atkWeakMult, 1 - 0.5 * sWeak);
+          }
         }
       }
     }
@@ -9837,7 +9887,8 @@ export class FPSEngine {
             if (e.isDead || !this.isHostile(0, 1, e.id, e.team)) continue;
             if (e.pos.distanceTo(mine.pos) <= mine.radius + e.rig.hitRadius) {
               e.stunTimer = Math.max(e.stunTimer, 2.8);
-              e.slowTimer = Math.max(e.slowTimer, 4.0);
+              const sSlow = getStatusAilmentScale(e.armorBonuses, 'slow');
+              if (sSlow > 0) e.slowTimer = Math.max(e.slowTimer, 4.0 * sSlow);
             }
           }
         }
@@ -10052,7 +10103,11 @@ export class FPSEngine {
       fatalDamageCutTimer: this.fatalDamageCutTimer,
       fatalBombCount: this.getFatalBombCount(),
       deadlyAccessBurstActive: this.deadlyAccessAutoFiring,
-      statusImmune: this.armorBonuses.statusImmune,
+      statusImmunities: this.armorBonuses.statusImmunities,
+      maxStatusResistPct: Math.max(
+        0,
+        ...Object.values(this.armorBonuses.statusReductions).filter((v) => v < 100),
+      ),
       doubleJumpEnabled: this.armorBonuses.doubleJump,
       bloodlustTimer: this.bloodlustTimer,
       blinkSpeedTimer: this.blinkSpeedTimer,
@@ -10542,33 +10597,33 @@ export class FPSEngine {
         this.playerVel.x += msg.pushX * 5.5;
         this.playerVel.z += msg.pushZ * 5.5;
       }
-      if (msg.blindSec && msg.blindSec > 0 && !this.armorBonuses.statusImmune) {
+      if (msg.blindSec && msg.blindSec > 0 && this.getStatusScale('blind') > 0) {
         this.playerBlindTimer = Math.max(this.playerBlindTimer, msg.blindSec);
       }
-      if (msg.slowSec && msg.slowSec > 0 && !this.armorBonuses.statusImmune) {
+      if (msg.slowSec && msg.slowSec > 0 && this.getStatusScale('slow') > 0) {
         this.playerSlowTimer = Math.max(this.playerSlowTimer, msg.slowSec);
       }
-      if (msg.bleedDps && msg.bleedDps > 0 && !this.armorBonuses.statusImmune) {
+      if (msg.bleedDps && msg.bleedDps > 0 && this.getStatusScale('bleed') > 0) {
         this.playerBleedTimer = Math.max(this.playerBleedTimer, msg.bleedSec ?? 4.0);
         this.playerBleedDps = Math.max(this.playerBleedDps, msg.bleedDps);
       }
-      if (msg.noJumpSec && msg.noJumpSec > 0 && !this.armorBonuses.statusImmune) {
+      if (msg.noJumpSec && msg.noJumpSec > 0 && this.getStatusScale('noJump') > 0) {
         this.playerNoJumpTimer = Math.max(this.playerNoJumpTimer, msg.noJumpSec);
       }
-      if (msg.sensDownSec && msg.sensDownSec > 0 && !this.armorBonuses.statusImmune) {
+      if (msg.sensDownSec && msg.sensDownSec > 0 && this.getStatusScale('sensDown') > 0) {
         this.playerSensDownTimer = Math.max(this.playerSensDownTimer, msg.sensDownSec);
       }
-      if (msg.atkWeakSec && msg.atkWeakSec > 0 && !this.armorBonuses.statusImmune) {
+      if (msg.atkWeakSec && msg.atkWeakSec > 0 && this.getStatusScale('atkWeak') > 0) {
         this.playerWeakTimer = Math.max(this.playerWeakTimer, msg.atkWeakSec);
         this.playerWeakMult = Math.min(this.playerWeakMult, msg.atkWeakFactor ?? 0.5);
       }
-      if (msg.halveAmmo && !this.armorBonuses.statusImmune) {
+      if (msg.halveAmmo) {
         this.halvePlayerAmmo();
       }
       if (
         msg.electrifySec &&
         msg.electrifySec > 0 &&
-        (!this.armorBonuses.statusImmune || msg.electrifyPierceImmune)
+        (this.getStatusScale('electrify') > 0 || msg.electrifyPierceImmune)
       ) {
         this.inflictPlayerElectrify(
           msg.electrifySec,

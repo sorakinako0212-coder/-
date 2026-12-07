@@ -147,6 +147,17 @@ export interface SlotMetadata {
 
 export type ArmorSlotId = 'head' | 'chest' | 'arms' | 'legs';
 
+export type StatusAilmentId =
+  | 'burn'
+  | 'bleed'
+  | 'slow'
+  | 'noJump'
+  | 'blind'
+  | 'sensDown'
+  | 'atkWeak'
+  | 'electrify'
+  | 'halveAmmo';
+
 export interface ArmorStatBonus {
   moveSpeedPct?: number; // e.g., 15 => +15% move speed
   jumpPct?: number; // e.g., 20 => +20% jump velocity
@@ -154,7 +165,9 @@ export interface ArmorStatBonus {
   bonusHp?: number; // flat max HP increase
   bonusShield?: number; // flat max Shield increase
   reloadPct?: number; // e.g., 20 => +20% reload speed
-  statusImmune?: boolean; // Complete status effect immunity
+  statusImmunities?: StatusAilmentId[]; // Specific status ailments completely nullified
+  statusReductions?: Partial<Record<StatusAilmentId, number>>; // Specific ailment duration/effect reduction %
+  statusResistPct?: number; // General status ailment duration/effect reduction %
   doubleJump?: boolean; // Unlocks mid-air double jump
 }
 
@@ -189,7 +202,8 @@ export interface ArmorBonusTotals {
   reloadSpeedMult: number;
   bonusHp: number;
   bonusShield: number;
-  statusImmune: boolean;
+  statusImmunities: StatusAilmentId[];
+  statusReductions: Record<StatusAilmentId, number>;
   doubleJump: boolean;
 }
 
@@ -410,7 +424,8 @@ export interface HudSnapshot {
   fatalDamageCutTimer?: number;
   fatalBombCount?: number;
   deadlyAccessBurstActive?: boolean;
-  statusImmune?: boolean;
+  statusImmunities?: StatusAilmentId[];
+  maxStatusResistPct?: number;
   doubleJumpEnabled?: boolean;
   bloodlustTimer?: number;
   blinkSpeedTimer?: number;
