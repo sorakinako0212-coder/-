@@ -86,13 +86,17 @@ export function buildWeaponViewModel(
   const isProtoSpring = weapon.archetype === 'prototype_spring';
   const isProtoDlxxxvi = weapon.archetype === 'prototype_dlxxxvi';
   const isProtoKq = weapon.archetype === 'prototype_kq_h4ru';
+  const isFatalError =
+    weapon.archetype === 'deadly_access' ||
+    weapon.archetype === 'lethal_drone_system' ||
+    weapon.archetype === 'fatal_disaster';
   const accentColorObj = new THREE.Color(weapon.accentColor);
   const accentMat = new THREE.MeshStandardMaterial({
     color: accentColorObj,
     emissive: usesAccentEmissive ? accentColorObj : rankColor,
     emissiveIntensity: isDarkObsidian
       ? 1.15
-      : weapon.archetype === 'yumeyo_naginata' || isProtoSpring || isProtoDlxxxvi || isProtoKq
+      : weapon.archetype === 'yumeyo_naginata' || isProtoSpring || isProtoDlxxxvi || isProtoKq || isFatalError
       ? 1.55
       : isEmeraldInori
       ? 1.35
@@ -145,6 +149,22 @@ export function buildWeaponViewModel(
     opacity: 0.82,
     roughness: 0.12,
     metalness: 0.35,
+  });
+
+  const fatalCobaltMat = new THREE.MeshStandardMaterial({
+    color: 0x1e3a8a,
+    roughness: 0.24,
+    metalness: 0.88,
+  });
+
+  const fatalEnergyBlueMat = new THREE.MeshStandardMaterial({
+    color: 0x60a5fa,
+    emissive: 0x1d4ed8,
+    emissiveIntensity: 1.75,
+    transparent: true,
+    opacity: 0.9,
+    roughness: 0.14,
+    metalness: 0.45,
   });
 
   const muzzlePoint = new THREE.Object3D();
@@ -1578,60 +1598,97 @@ export function buildWeaponViewModel(
     }
 
     case 'deadly_access': {
-      // 【デッドリー・アクセス】 Fatal-Error full-auto drum combat shotgun
-      addBox(0.088, 0.098, 0.44, 0, 0, -0.05, bodyMat);
-      addBox(0.05, 0.135, 0.055, 0, -0.1, 0.08, gripMat, root, 0.24);
-      // High-capacity drum magazine with crimson glitch ribs
-      addCyl(0.068, 0.068, 0.075, 12, 0, -0.115, -0.06, gripMat, root, Math.PI / 2);
-      addCyl(0.071, 0.071, 0.018, 12, 0, -0.115, -0.06, accentMat, root, Math.PI / 2);
-      // Wide ventilated shotgun shroud + spreader choke muzzle
-      addBox(0.078, 0.072, 0.34, 0, 0.025, -0.34, steelMat);
-      addBox(0.092, 0.022, 0.32, 0, 0.052, -0.33, bodyMat);
-      addBox(0.014, 0.048, 0.3, -0.046, 0.02, -0.32, accentMat);
-      addBox(0.014, 0.048, 0.3, 0.046, 0.02, -0.32, accentMat);
-      addBox(0.086, 0.064, 0.06, 0, 0.022, -0.52, edgeSilverMat);
-      addBox(0.016, 0.036, 0.026, 0, 0.072, -0.12, accentMat);
-      muzzlePoint.position.set(0, 0.024, -0.56);
+      // 【デッドリー・アクセス】 Stylish deep-blue cyber auto-dump drum shotgun
+      addBox(0.088, 0.094, 0.46, 0, 0.002, -0.06, bodyMat);
+      addBox(0.072, 0.028, 0.44, 0, 0.056, -0.09, fatalCobaltMat);
+      addBox(0.052, 0.018, 0.38, 0, 0.072, -0.1, edgeSilverMat);
+      // Angled grip & cobalt stock spine
+      addBox(0.048, 0.132, 0.054, 0, -0.098, 0.08, gripMat, root, 0.24);
+      addBox(0.052, 0.022, 0.058, 0, -0.148, 0.1, fatalCobaltMat, root, 0.24);
+      addBox(0.036, 0.062, 0.19, 0, -0.006, 0.21, bodyMat);
+      addBox(0.042, 0.024, 0.16, 0, 0.022, 0.21, fatalCobaltMat);
+      // Dual-side glowing deep-blue plasma cooling channels + swept winglet guards
+      addBox(0.012, 0.026, 0.36, -0.05, 0.022, -0.14, fatalEnergyBlueMat);
+      addBox(0.012, 0.026, 0.36, 0.05, 0.022, -0.14, fatalEnergyBlueMat);
+      addBox(0.014, 0.046, 0.22, -0.058, 0.036, -0.24, fatalCobaltMat, root, 0, 0, 0.32);
+      addBox(0.014, 0.046, 0.22, 0.058, 0.036, -0.24, fatalCobaltMat, root, 0, 0, -0.32);
+      // High-capacity rotary drum magazine with deep-blue energy rings
+      addCyl(0.07, 0.07, 0.078, 12, 0, -0.118, -0.06, fatalCobaltMat, root, Math.PI / 2);
+      addCyl(0.073, 0.073, 0.018, 12, 0, -0.118, -0.06, fatalEnergyBlueMat, root, Math.PI / 2);
+      addCyl(0.044, 0.044, 0.082, 10, 0, -0.118, -0.06, edgeSilverMat, root, Math.PI / 2);
+      // Floating holo reflex prism sight
+      addBox(0.042, 0.036, 0.052, 0, 0.094, -0.05, fatalCobaltMat);
+      addBox(0.02, 0.02, 0.012, 0, 0.098, -0.05, fatalEnergyBlueMat, root, 0, 0, Math.PI / 4);
+      // Wide tactical spreader shroud + dual-tier deep-blue choke muzzle
+      addBox(0.076, 0.068, 0.34, 0, 0.024, -0.36, bodyMat);
+      addBox(0.088, 0.02, 0.32, 0, 0.052, -0.35, fatalCobaltMat);
+      addBox(0.014, 0.044, 0.3, -0.044, 0.02, -0.34, accentMat);
+      addBox(0.014, 0.044, 0.3, 0.044, 0.02, -0.34, accentMat);
+      addBox(0.086, 0.058, 0.064, 0, 0.022, -0.53, edgeSilverMat);
+      addBox(0.094, 0.026, 0.04, 0, 0.022, -0.54, fatalEnergyBlueMat);
+      muzzlePoint.position.set(0, 0.024, -0.58);
       break;
     }
 
     case 'lethal_drone_system': {
-      // 【リーサル・ドローンシステム】 Twin-bay homing drone carrier & recharge core
-      addBox(0.115, 0.092, 0.4, 0, -0.01, -0.06, bodyMat);
-      addBox(0.052, 0.13, 0.056, 0, -0.1, 0.07, gripMat, root, 0.22);
-      // Crimson recharge battery core
-      addBox(0.066, 0.06, 0.18, 0, 0.048, -0.06, accentMat);
-      addBox(0.074, 0.018, 0.24, 0, 0.072, -0.08, steelMat);
-      // Left & Right drone launch rails + docked micro-drones
-      addBox(0.034, 0.034, 0.34, -0.085, 0.015, -0.22, edgeSilverMat);
-      addBox(0.034, 0.034, 0.34, 0.085, 0.015, -0.22, edgeSilverMat);
+      // 【リーサル・ドローンシステム】 Sleek deep-blue twin-rail stealth drone carrier
+      addBox(0.112, 0.088, 0.42, 0, -0.008, -0.06, bodyMat);
+      addBox(0.092, 0.024, 0.38, 0, 0.044, -0.08, fatalCobaltMat);
+      addBox(0.048, 0.132, 0.054, 0, -0.1, 0.07, gripMat, root, 0.22);
+      // Exposed sapphire reactor core (80% reload heal battery) inside silver containment ribs
+      addCyl(0.032, 0.032, 0.18, 10, 0, 0.058, -0.07, fatalEnergyBlueMat, root, Math.PI / 2);
+      addBox(0.078, 0.014, 0.022, 0, 0.068, -0.02, edgeSilverMat);
+      addBox(0.078, 0.014, 0.022, 0, 0.068, -0.08, edgeSilverMat);
+      addBox(0.078, 0.014, 0.022, 0, 0.068, -0.14, edgeSilverMat);
+      // Sleek swept cobalt stabilizer fairings + twin magnetic launch rails
+      addBox(0.014, 0.054, 0.26, -0.074, 0.028, -0.14, fatalCobaltMat, root, 0, 0, 0.42);
+      addBox(0.014, 0.054, 0.26, 0.074, 0.028, -0.14, fatalCobaltMat, root, 0, 0, -0.42);
+      addBox(0.028, 0.026, 0.36, -0.088, 0.016, -0.24, edgeSilverMat);
+      addBox(0.028, 0.026, 0.36, 0.088, 0.016, -0.24, edgeSilverMat);
+      addBox(0.016, 0.014, 0.34, -0.088, 0.032, -0.24, fatalEnergyBlueMat);
+      addBox(0.016, 0.014, 0.34, 0.088, 0.032, -0.24, fatalEnergyBlueMat);
+      // Docked twin sleek delta-wing stealth combat drones
       const droneBayGyro = new THREE.Group();
-      droneBayGyro.position.set(0, 0.02, -0.38);
+      droneBayGyro.position.set(0, 0.02, -0.39);
       for (const side of [-1, 1] as const) {
-        addBox(0.048, 0.028, 0.095, side * 0.09, 0, 0, bodyMat, droneBayGyro);
-        addBox(0.064, 0.01, 0.04, side * 0.09, 0.016, 0, accentMat, droneBayGyro);
+        const xOff = side * 0.092;
+        addBox(0.036, 0.022, 0.11, xOff, 0, 0, bodyMat, droneBayGyro);
+        addBox(0.072, 0.008, 0.044, xOff, 0.004, 0.014, fatalCobaltMat, droneBayGyro);
+        addBox(0.022, 0.012, 0.065, xOff, 0.014, -0.01, fatalEnergyBlueMat, droneBayGyro);
+        addBox(0.014, 0.014, 0.016, xOff, 0, -0.056, edgeSilverMat, droneBayGyro);
       }
       root.add(droneBayGyro);
       spinner = droneBayGyro;
-      muzzlePoint.position.set(0, 0.02, -0.45);
+      muzzlePoint.position.set(0, 0.02, -0.48);
       break;
     }
 
     case 'fatal_disaster': {
-      // 【フェイタル・ディザスター】 High-rate cyber-glitch sniper with split accelerator rails
-      addBox(0.074, 0.092, 0.48, 0, 0, -0.06, bodyMat);
-      addBox(0.05, 0.13, 0.054, 0, -0.1, 0.08, gripMat, root, 0.24);
-      addBox(0.046, 0.088, 0.072, 0, -0.07, -0.1, accentMat);
-      // Split cyber-glitch dual long barrel rails
-      addBox(0.022, 0.022, 0.62, -0.022, 0.024, -0.52, edgeSilverMat);
-      addBox(0.022, 0.022, 0.62, 0.022, 0.024, -0.52, edgeSilverMat);
-      addBox(0.018, 0.018, 0.58, 0, 0.024, -0.5, accentMat);
-      // Crimson holo-scope housing
-      addCyl(0.03, 0.03, 0.24, 10, 0, 0.092, -0.08, steelMat, root, Math.PI / 2);
-      addCyl(0.026, 0.026, 0.02, 10, 0, 0.092, -0.2, accentMat, root, Math.PI / 2);
-      addBox(0.012, 0.075, 0.18, -0.045, 0.035, -0.34, accentMat, root, 0, 0, 0.35);
-      addBox(0.012, 0.075, 0.18, 0.045, 0.035, -0.34, accentMat, root, 0, 0, -0.35);
-      muzzlePoint.position.set(0, 0.024, -0.84);
+      // 【フェイタル・ディザスター】 Razor-sleek deep-blue cyber rail sniper
+      addBox(0.072, 0.088, 0.48, 0, 0, -0.06, bodyMat);
+      addBox(0.062, 0.026, 0.46, 0, 0.052, -0.08, fatalCobaltMat);
+      addBox(0.048, 0.13, 0.052, 0, -0.1, 0.08, gripMat, root, 0.24);
+      // Angled cyber stock & detonator capacitor block
+      addBox(0.034, 0.056, 0.22, 0, -0.006, 0.22, bodyMat);
+      addBox(0.04, 0.02, 0.18, 0, 0.022, 0.22, fatalCobaltMat);
+      addBox(0.044, 0.084, 0.074, 0, -0.072, -0.11, fatalCobaltMat);
+      addBox(0.048, 0.052, 0.036, 0, -0.072, -0.11, fatalEnergyBlueMat);
+      // Split dual-stage brushed silver electromagnetic rails + deep-blue energy spine
+      addBox(0.018, 0.022, 0.64, -0.022, 0.026, -0.53, edgeSilverMat);
+      addBox(0.018, 0.022, 0.64, 0.022, 0.026, -0.53, edgeSilverMat);
+      addBox(0.018, 0.016, 0.6, 0, 0.026, -0.51, fatalEnergyBlueMat);
+      addBox(0.052, 0.014, 0.22, 0, -0.002, -0.4, fatalCobaltMat);
+      // Precision stepped cyber-scope with sapphire glowing objective rings
+      addCyl(0.028, 0.028, 0.25, 10, 0, 0.094, -0.08, bodyMat, root, Math.PI / 2);
+      addCyl(0.031, 0.031, 0.04, 10, 0, 0.094, -0.18, fatalCobaltMat, root, Math.PI / 2);
+      addCyl(0.026, 0.026, 0.018, 10, 0, 0.094, -0.205, fatalEnergyBlueMat, root, Math.PI / 2);
+      addBox(0.018, 0.026, 0.05, 0, 0.066, -0.06, edgeSilverMat);
+      // Swept harmonic cobalt stabilizer wings along forward rail
+      addBox(0.012, 0.068, 0.22, -0.044, 0.034, -0.36, fatalCobaltMat, root, 0, 0, 0.36);
+      addBox(0.012, 0.068, 0.22, 0.044, 0.034, -0.36, fatalCobaltMat, root, 0, 0, -0.36);
+      addBox(0.008, 0.022, 0.18, -0.05, 0.042, -0.36, fatalEnergyBlueMat, root, 0, 0, 0.36);
+      addBox(0.008, 0.022, 0.18, 0.05, 0.042, -0.36, fatalEnergyBlueMat, root, 0, 0, -0.36);
+      muzzlePoint.position.set(0, 0.026, -0.86);
       break;
     }
   }
@@ -1674,12 +1731,15 @@ export function buildWeaponViewModel(
     crystalPinkMat,
     lanternGlassMat,
     crystalCyanMat,
+    fatalCobaltMat,
+    fatalEnergyBlueMat,
   ];
   const baseOpacityMap = new Map<THREE.Material, number>([
     [lanternGlassMat, 0.52],
     [crystalVioletMat, 0.78],
     [crystalPinkMat, 0.8],
     [crystalCyanMat, 0.82],
+    [fatalEnergyBlueMat, 0.9],
   ]);
   const setStealthOpacity = (opacity: number) => {
     const isTrans = opacity < 0.99;
@@ -1720,6 +1780,8 @@ export function buildWeaponViewModel(
       crystalPinkMat.dispose();
       lanternGlassMat.dispose();
       crystalCyanMat.dispose();
+      fatalCobaltMat.dispose();
+      fatalEnergyBlueMat.dispose();
       flashMat.dispose();
     },
   };

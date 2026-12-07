@@ -151,7 +151,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
               <div
                 className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border ${
                   sets.fatalError
-                    ? 'bg-rose-950/70 border-rose-500/85 text-rose-100 font-bold'
+                    ? 'bg-blue-950/80 border-blue-500/90 text-blue-100 font-bold shadow-[0_0_12px_rgba(37,99,235,0.4)]'
                     : 'bg-slate-900/70 border-slate-800 text-slate-400'
                 }`}
               >

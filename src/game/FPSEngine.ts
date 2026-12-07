@@ -162,6 +162,7 @@ interface ProjectileEntity {
   targetNetId?: string;
   senderNetId?: string;
   isMissile?: boolean;
+  isDrone?: boolean;
 }
 
 interface VortexEntity {
@@ -547,6 +548,13 @@ export class FPSEngine {
   private projDiscHaloGeo = new THREE.TorusGeometry(0.48, 0.06, 6, 16);
   private projMissileBodyGeo = new THREE.CylinderGeometry(0.09, 0.11, 0.58, 8);
   private projMissileNoseGeo = new THREE.ConeGeometry(0.095, 0.24, 8);
+  private projDroneHullGeo = new THREE.BoxGeometry(0.16, 0.085, 0.54);
+  private projDroneSpineGeo = new THREE.BoxGeometry(0.11, 0.045, 0.44);
+  private projDroneWingGeo = new THREE.BoxGeometry(0.46, 0.022, 0.2);
+  private projDroneWingTipGeo = new THREE.BoxGeometry(0.48, 0.016, 0.045);
+  private projDroneFinGeo = new THREE.BoxGeometry(0.028, 0.14, 0.16);
+  private projDroneNacelleGeo = new THREE.CylinderGeometry(0.042, 0.054, 0.34, 8);
+  private projDroneSensorGeo = new THREE.OctahedronGeometry(0.068, 0);
   private tracerGeo = new THREE.CylinderGeometry(0.032, 0.032, 1, 6);
   private shockGeo = new THREE.SphereGeometry(1, 16, 12);
   private windBladeGeo = new THREE.TorusGeometry(0.92, 0.085, 6, 18, Math.PI * 0.92);
@@ -870,10 +878,10 @@ export class FPSEngine {
     if (!enemy.fatalBombMarker) {
       const geo = new THREE.OctahedronGeometry(0.24, 0);
       const mat = new THREE.MeshBasicMaterial({
-        color: 0xf43f5e,
+        color: 0x2563eb,
         wireframe: false,
         transparent: true,
-        opacity: 0.92,
+        opacity: 0.94,
       });
       const marker = new THREE.Mesh(geo, mat);
       marker.position.set(0, enemy.rig.height * 0.62, 0.42);
@@ -892,8 +900,8 @@ export class FPSEngine {
           e.fatalBombStacks = 0;
           if (e.fatalBombMarker) e.fatalBombMarker.visible = false;
           _v2.set(e.pos.x, e.pos.y + e.rig.height * 0.55, e.pos.z);
-          this.spawnShockwave(_v2, 4.4, new THREE.Color(0xf43f5e));
-          this.spawnParticles(_v2, 16, new THREE.Color(0xf43f5e), 9);
+          this.spawnShockwave(_v2, 4.4, new THREE.Color(0x2563eb));
+          this.spawnParticles(_v2, 16, new THREE.Color(0x3b82f6), 9);
         }
       }
       this.mpClient?.sendImmediate({ type: 'combat:detonate_bombs' });
@@ -913,9 +921,9 @@ export class FPSEngine {
       e.fatalBombStacks = 0;
       if (e.fatalBombMarker) e.fatalBombMarker.visible = false;
       const center = new THREE.Vector3(e.pos.x, e.pos.y + e.rig.height * 0.55, e.pos.z);
-      this.spawnShockwave(center, 4.2 + stacks * 0.6, new THREE.Color(0xf43f5e));
-      this.spawnParticles(center, 18, new THREE.Color(0xf43f5e), 10);
-      this.spawnParticles(center, 8, new THREE.Color(0xfef08a), 7);
+      this.spawnShockwave(center, 4.2 + stacks * 0.6, new THREE.Color(0x2563eb));
+      this.spawnParticles(center, 18, new THREE.Color(0x2563eb), 10);
+      this.spawnParticles(center, 8, new THREE.Color(0x60a5fa), 7);
       this.damageEnemy(e, dmg, false, center, upDir, 'none', 0, 1);
     }
     if (detonatedAny) {
@@ -3000,10 +3008,101 @@ export class FPSEngine {
       isVortex?: boolean;
       isFlame?: boolean;
       isMissile?: boolean;
+      isDrone?: boolean;
     },
   ): THREE.Group {
     const root = new THREE.Group();
     root.scale.setScalar(opts.scale);
+
+    if (opts.isDrone) {
+      const hullMat = new THREE.MeshStandardMaterial({
+        color: 0x0a1936,
+        metalness: 0.88,
+        roughness: 0.24,
+      });
+      const cobaltMat = new THREE.MeshStandardMaterial({
+        color: 0x1e3a8a,
+        metalness: 0.85,
+        roughness: 0.22,
+      });
+      const glowBlueMat = new THREE.MeshBasicMaterial({
+        color: 0x3b82f6,
+      });
+      const sapphireMat = new THREE.MeshBasicMaterial({
+        color: 0x60a5fa,
+      });
+
+      const hull = new THREE.Mesh(this.projDroneHullGeo, hullMat);
+      hull.userData.sharedGeo = true;
+
+      const spine = new THREE.Mesh(this.projDroneSpineGeo, cobaltMat);
+      spine.position.set(0, 0.055, -0.02);
+      spine.userData.sharedGeo = true;
+
+      // Swept stealth delta wing + deep-blue LED edge trim
+      const wing = new THREE.Mesh(this.projDroneWingGeo, cobaltMat);
+      wing.position.set(0, 0.005, -0.05);
+      wing.userData.sharedGeo = true;
+
+      const wingEdge = new THREE.Mesh(this.projDroneWingTipGeo, glowBlueMat);
+      wingEdge.position.set(0, 0.008, -0.14);
+      wingEdge.userData.sharedGeo = true;
+
+      // Angled twin V-tail stabilizer fins
+      const finL = new THREE.Mesh(this.projDroneFinGeo, hullMat);
+      finL.position.set(-0.14, 0.075, -0.18);
+      finL.rotation.z = 0.42;
+      finL.userData.sharedGeo = true;
+
+      const finR = new THREE.Mesh(this.projDroneFinGeo, hullMat);
+      finR.position.set(0.14, 0.075, -0.18);
+      finR.rotation.z = -0.42;
+      finR.userData.sharedGeo = true;
+
+      // Twin side propulsion nacelles + rear sapphire jet cores
+      for (const side of [-1, 1] as const) {
+        const nac = new THREE.Mesh(this.projDroneNacelleGeo, hullMat);
+        nac.rotation.x = Math.PI / 2;
+        nac.position.set(side * 0.13, -0.01, -0.06);
+        nac.userData.sharedGeo = true;
+
+        const jet = new THREE.Mesh(this.projCoreGeo, sapphireMat);
+        jet.scale.set(0.55, 0.55, 0.9);
+        jet.position.set(side * 0.13, -0.01, -0.25);
+        jet.userData.sharedGeo = true;
+        root.add(nac, jet);
+      }
+
+      // Forward holographic targeting sensor eye
+      const sensor = new THREE.Mesh(this.projDroneSensorGeo, sapphireMat);
+      sensor.position.set(0, 0.01, 0.28);
+      sensor.userData.sharedGeo = true;
+
+      // Spinning cyber halo ring around drone chassis
+      const haloRingMat = new THREE.MeshBasicMaterial({
+        color: 0x3b82f6,
+        transparent: true,
+        opacity: 0.78,
+      });
+      const spinRing = new THREE.Mesh(this.projRingGeo, haloRingMat);
+      spinRing.scale.setScalar(0.88);
+      spinRing.userData.sharedGeo = true;
+      root.userData.spinRing = spinRing;
+
+      const thrusterHaloMat = new THREE.MeshBasicMaterial({
+        color: 0x2563eb,
+        transparent: true,
+        opacity: 0.46,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const thrusterHalo = new THREE.Mesh(this.projHaloGeo, thrusterHaloMat);
+      thrusterHalo.position.z = -0.24;
+      thrusterHalo.userData.sharedGeo = true;
+
+      root.add(hull, spine, wing, wingEdge, finL, finR, sensor, spinRing, thrusterHalo);
+      return root;
+    }
 
     if (opts.isMissile) {
       const bodyMat = new THREE.MeshStandardMaterial({
@@ -3192,6 +3291,7 @@ export class FPSEngine {
         isFlame,
         isHoming: isLethalDrone,
         isMissile: isLethalDrone,
+        isDrone: isLethalDrone,
       });
       mesh.position.copy(muzzleWorld).addScaledVector(_dir, 0.45);
       if (isLethalDrone) {
@@ -3227,6 +3327,7 @@ export class FPSEngine {
         isHoming: isLethalDrone,
         homingTurnRate: isLethalDrone ? 6.4 : 0,
         isMissile: isLethalDrone,
+        isDrone: isLethalDrone,
         weaponId: w.id,
         trailAccum: 0,
         prevTrailPos: mesh.position.clone(),
@@ -3246,6 +3347,7 @@ export class FPSEngine {
           homing: isLethalDrone ? true : undefined,
           homingTurnRate: isLethalDrone ? 6.4 : undefined,
           isMissile: isLethalDrone ? true : undefined,
+          isDrone: isLethalDrone ? true : undefined,
           targetNetId: mpTargetNetId,
           isDisc,
           isVortex,
@@ -7715,6 +7817,7 @@ export class FPSEngine {
         isFlame,
         isHoming: isProtoSpring || isLethalDrone,
         isMissile: isLethalDrone,
+        isDrone: isLethalDrone,
       });
       mesh.position.copy(origin).addScaledVector(_dir, 0.55);
       this.scene.add(mesh);
@@ -7740,6 +7843,7 @@ export class FPSEngine {
         isHoming: isProtoSpring || isLethalDrone,
         homingTurnRate: isLethalDrone ? 4.8 : isProtoSpring ? 3.8 : 0,
         isMissile: isLethalDrone,
+        isDrone: isLethalDrone,
         trailAccum: 0,
         prevTrailPos: mesh.position.clone(),
       });
@@ -7902,28 +8006,32 @@ export class FPSEngine {
         ring.rotation.y += dt * 9;
         ring.rotation.x += dt * 5;
       }
-      if (p.isMissile && stepLen > 0.001) {
+      if ((p.isMissile || p.isDrone) && stepLen > 0.001) {
         p.mesh.lookAt(_v1.copy(p.pos).add(_dir));
       }
 
       if (!p.isFlame) {
-        const trailInterval = p.isHoming || p.isMissile ? 0.018 : 0.028;
+        const trailInterval = p.isHoming || p.isMissile || p.isDrone ? 0.018 : 0.028;
         p.trailAccum = (p.trailAccum ?? 0) + dt;
         if (p.trailAccum >= trailInterval) {
           p.trailAccum = 0;
           if (p.prevTrailPos) {
-            const trailDur = p.isHoming || p.isMissile ? 0.36 : 0.24;
-            const trailWidth = p.isHoming ? 2.1 : p.isMissile ? 1.85 : p.isVortex ? 2.3 : 1.5;
+            const trailDur = p.isHoming || p.isMissile || p.isDrone ? 0.36 : 0.24;
+            const trailWidth = p.isDrone ? 1.95 : p.isHoming ? 2.1 : p.isMissile ? 1.85 : p.isVortex ? 2.3 : 1.5;
             this.spawnTracer(p.prevTrailPos, p.pos, p.color, trailDur, trailWidth);
             p.prevTrailPos.copy(p.pos);
           } else {
             p.prevTrailPos = p.pos.clone();
           }
-          if (p.isHoming || p.isMissile) {
+          if (p.isHoming || p.isMissile || p.isDrone) {
             this.spawnParticles(
               p.pos,
               1,
-              p.special === 'prototype_spring' ? new THREE.Color(0xb4a7fa) : p.color,
+              p.isDrone
+                ? new THREE.Color(0x60a5fa)
+                : p.special === 'prototype_spring'
+                ? new THREE.Color(0xb4a7fa)
+                : p.color,
               1.6,
             );
           }
@@ -10766,6 +10874,13 @@ export class FPSEngine {
     this.projDiscHaloGeo.dispose();
     this.projMissileBodyGeo.dispose();
     this.projMissileNoseGeo.dispose();
+    this.projDroneHullGeo.dispose();
+    this.projDroneSpineGeo.dispose();
+    this.projDroneWingGeo.dispose();
+    this.projDroneWingTipGeo.dispose();
+    this.projDroneFinGeo.dispose();
+    this.projDroneNacelleGeo.dispose();
+    this.projDroneSensorGeo.dispose();
     this.tracerGeo.dispose();
     this.shockGeo.dispose();
     this.windBladeGeo.dispose();
@@ -10822,6 +10937,7 @@ export class FPSEngine {
         isFlame: fx.isFlame,
         isHoming: fx.homing,
         isMissile: fx.isMissile,
+        isDrone: fx.isDrone,
       });
       mesh.position.copy(start);
       this.scene.add(mesh);
@@ -10850,6 +10966,7 @@ export class FPSEngine {
         targetNetId: fx.targetNetId,
         senderNetId: fx.senderId,
         isMissile: Boolean(fx.isMissile),
+        isDrone: Boolean(fx.isDrone),
       });
       return;
     }

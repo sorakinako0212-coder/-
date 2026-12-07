@@ -546,7 +546,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
             e.preventDefault();
             onDetonateBombs();
           }}
-          className="fixed rounded-full border-2 border-rose-300 bg-rose-600/95 active:bg-rose-400 text-white flex flex-col items-center justify-center pointer-events-auto touch-none shadow-[0_0_18px_rgba(244,63,94,0.75)] cursor-pointer animate-pulse"
+          className="fixed rounded-full border-2 border-blue-300 bg-blue-700/95 active:bg-blue-500 text-white flex flex-col items-center justify-center pointer-events-auto touch-none shadow-[0_0_18px_rgba(37,99,235,0.8)] cursor-pointer animate-pulse"
           style={{
             left: `${posFire.x}%`,
             bottom: `${Math.min(88, posFire.y + 15)}%`,
@@ -556,7 +556,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
           }}
           aria-label="時限爆弾起爆"
         >
-          <Flame className="w-4 h-4 text-amber-200" />
+          <Flame className="w-4 h-4 text-sky-200" />
           <span className="font-mono-num font-bold leading-none mt-0.5 text-[10px]">
             起爆 {fatalBombCount}
           </span>

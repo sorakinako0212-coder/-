@@ -2333,6 +2333,7 @@ function tickRoom(room: ServerRoom, dt: number) {
               homing: true,
               homingTurnRate: 5.5,
               isMissile: true,
+              isDrone: true,
               targetNetId: bestTarget.ref.id,
               team: b.team,
               colorHex: w.accentColor,
@@ -3313,6 +3314,7 @@ async function bootstrap() {
               isVortex: typeof msg.isVortex === 'boolean' ? msg.isVortex : undefined,
               isFlame: typeof msg.isFlame === 'boolean' ? msg.isFlame : undefined,
               isMissile: typeof msg.isMissile === 'boolean' ? msg.isMissile : undefined,
+              isDrone: typeof msg.isDrone === 'boolean' ? msg.isDrone : undefined,
               targetNetId: typeof msg.targetNetId === 'string' ? msg.targetNetId.slice(0, 64) : undefined,
               yaw: typeof msg.yaw === 'number' && Number.isFinite(msg.yaw) ? msg.yaw : undefined,
               team: typeof msg.team === 'number' && Number.isFinite(msg.team) ? msg.team : player.combatTeam,
@@ -3548,7 +3550,7 @@ async function bootstrap() {
               startX: targetPlayer.x,
               startY: targetPlayer.y + 0.95,
               startZ: targetPlayer.z,
-              colorHex: '#f43f5e',
+              colorHex: '#2563eb',
               radius: 4.2 + stacks * 0.6,
             },
           });
@@ -3605,7 +3607,7 @@ async function bootstrap() {
               startX: targetBot.x,
               startY: targetBot.y + 0.95,
               startZ: targetBot.z,
-              colorHex: '#f43f5e',
+              colorHex: '#2563eb',
               radius: 4.2 + stacks * 0.6,
             },
           });

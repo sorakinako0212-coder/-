@@ -386,8 +386,8 @@ export const WEAPONS: WeaponDef[] = [
     range: 46,
     zoomFov: 60,
     moveSpeedMult: 1.04,
-    primaryColor: '#111827',
-    accentColor: '#f43f5e',
+    primaryColor: '#0a1936',
+    accentColor: '#2563eb',
     traitLabel: '全弾自動連続射撃散弾 · 14粒広拡散 · 強減速＆感度大幅低下',
     description:
       '致命的なエラー系統の枠1連射ショットガン。一度射撃すると弾薬が尽きるまで前方に14粒の高拡散散弾を撃ち続け、命中した敵に強い減速と視点感度低下を与える。',
@@ -1548,8 +1548,8 @@ export const WEAPONS: WeaponDef[] = [
     range: 95,
     zoomFov: 58,
     moveSpeedMult: 1.05,
-    primaryColor: '#111827',
-    accentColor: '#f43f5e',
+    primaryColor: '#0a1936',
+    accentColor: '#2563eb',
     traitLabel: '2機同時追尾ドローン · リロード中にHP&シールド合計80%回復',
     description:
       '致命的なエラー系統の特殊兵装。敵を追尾する小型戦闘ドローンを2機同時に射出し、さらにリロード動作中は自身のHPとシールドを徐々に大きく回復（完了で各8割回復）させる。',
@@ -1854,8 +1854,8 @@ export const WEAPONS: WeaponDef[] = [
     range: 280,
     zoomFov: 20,
     moveSpeedMult: 1.0,
-    primaryColor: '#111827',
-    accentColor: '#f43f5e',
+    primaryColor: '#0a1936',
+    accentColor: '#2563eb',
     traitLabel: '高レート高火力狙撃 · 命中敵へ時限爆弾付与＆任意爆破[X]',
     description:
       '致命的なエラー系統の高レート高火力スナイパーライフル。命中した敵に時限爆弾をスタック付与し、[X]キーまたは爆破ボタンで任意のタイミングに一斉起爆させることができる。',

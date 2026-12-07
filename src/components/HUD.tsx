@@ -269,16 +269,16 @@ export const HUD: React.FC<HUDProps> = ({
             </div>
           ) : null}
           {(hud.fatalDamageCutTimer ?? 0) > 0.05 ? (
-            <div className="px-2.5 py-0.5 rounded-lg bg-[#260812]/95 border-2 border-rose-400 text-rose-100 text-[11px] font-mono-num font-bold shadow-[0_0_14px_rgba(244,63,94,0.5)] whitespace-nowrap">
+            <div className="px-2.5 py-0.5 rounded-lg bg-[#081330]/95 border-2 border-blue-400 text-blue-100 text-[11px] font-mono-num font-bold shadow-[0_0_14px_rgba(37,99,235,0.55)] whitespace-nowrap">
               致命的なエラー · ダメージカットシールド(40%軽減) · {(hud.fatalDamageCutTimer ?? 0).toFixed(1)}s
             </div>
           ) : hud.fatalErrorEquipped ? (
-            <div className="px-2.5 py-0.5 rounded-lg bg-[#1c070e]/92 border border-rose-500/75 text-rose-200 text-[11px] font-mono-num font-semibold shadow-md whitespace-nowrap">
+            <div className="px-2.5 py-0.5 rounded-lg bg-[#071129]/92 border border-blue-500/80 text-blue-200 text-[11px] font-mono-num font-semibold shadow-md whitespace-nowrap">
               致命的なエラー · ガード減速半減 / 格上武器へ攻撃時回復・軽減盾
             </div>
           ) : null}
           {hud.deadlyAccessBurstActive && (
-            <div className="px-2.5 py-0.5 rounded-lg bg-[#290913]/95 border border-rose-400/90 text-rose-200 text-[11px] font-mono-num font-bold shadow-md whitespace-nowrap">
+            <div className="px-2.5 py-0.5 rounded-lg bg-[#081538]/95 border border-blue-400/90 text-blue-100 text-[11px] font-mono-num font-bold shadow-[0_0_12px_rgba(59,130,246,0.45)] whitespace-nowrap">
               デッドリー・アクセス · 全弾自動掃射中
             </div>
           )}
@@ -1013,9 +1013,9 @@ export const HUD: React.FC<HUDProps> = ({
           onClick={(e) => {
             if (e.detail === 0) onDetonateBombs?.();
           }}
-          className="fixed bottom-24 md:bottom-24 lg:bottom-40 right-4 hidden md:flex items-center gap-2 px-3.5 py-2 rounded-lg bg-rose-950/95 hover:bg-rose-900 border-2 border-rose-400 text-rose-100 text-xs font-mono-num font-bold shadow-[0_0_18px_rgba(244,63,94,0.55)] pointer-events-auto cursor-pointer z-20 animate-pulse"
+          className="fixed bottom-24 md:bottom-24 lg:bottom-40 right-4 hidden md:flex items-center gap-2 px-3.5 py-2 rounded-lg bg-blue-950/95 hover:bg-blue-900 border-2 border-blue-400 text-blue-100 text-xs font-mono-num font-bold shadow-[0_0_18px_rgba(37,99,235,0.6)] pointer-events-auto cursor-pointer z-20 animate-pulse"
         >
-          <Flame className="w-4 h-4 text-rose-300 shrink-0" />
+          <Flame className="w-4 h-4 text-blue-300 shrink-0" />
           <span>時限爆弾一斉起爆 [X] ({hud.fatalBombCount}個)</span>
         </button>
       )}

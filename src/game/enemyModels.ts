@@ -410,39 +410,47 @@ export function buildEnemyRig(
   cyanSpiritGroup.add(cyAnchor);
   root.add(cyanSpiritGroup);
 
-  // Fatal Error Cyber-Crimson Weapon Group (for deadly_access, lethal_drone_system, fatal_disaster)
+  // Fatal Error Deep-Blue Cyber Weapon Group (for deadly_access, lethal_drone_system, fatal_disaster)
   const fatalErrorGroup = new THREE.Group();
   fatalErrorGroup.visible = false;
   const fatalHullMat = new THREE.MeshStandardMaterial({
-    color: 0x111827,
-    roughness: 0.32,
-    metalness: 0.85,
+    color: 0x0a1936,
+    roughness: 0.28,
+    metalness: 0.88,
   });
-  const fatalCrimsonMat = new THREE.MeshStandardMaterial({
-    color: 0xf43f5e,
-    emissive: 0xf43f5e,
-    emissiveIntensity: 1.55,
-    roughness: 0.18,
-    metalness: 0.5,
+  const fatalCobaltMat = new THREE.MeshStandardMaterial({
+    color: 0x1e3a8a,
+    roughness: 0.24,
+    metalness: 0.86,
   });
-  materials.push(fatalHullMat, fatalCrimsonMat);
-  const feBodyGeo = new THREE.BoxGeometry(0.18 * scale, 0.18 * scale, 0.72 * scale);
-  const feRailGeo = new THREE.BoxGeometry(0.06 * scale, 0.07 * scale, 0.86 * scale);
-  const feWingGeo = new THREE.BoxGeometry(0.04 * scale, 0.16 * scale, 0.3 * scale);
-  geometries.push(feBodyGeo, feRailGeo, feWingGeo);
+  const fatalBlueGlowMat = new THREE.MeshStandardMaterial({
+    color: 0x3b82f6,
+    emissive: 0x1d4ed8,
+    emissiveIntensity: 1.7,
+    roughness: 0.16,
+    metalness: 0.45,
+  });
+  materials.push(fatalHullMat, fatalCobaltMat, fatalBlueGlowMat);
+  const feBodyGeo = new THREE.BoxGeometry(0.18 * scale, 0.18 * scale, 0.74 * scale);
+  const feShroudGeo = new THREE.BoxGeometry(0.14 * scale, 0.08 * scale, 0.66 * scale);
+  const feRailGeo = new THREE.BoxGeometry(0.055 * scale, 0.065 * scale, 0.88 * scale);
+  const feWingGeo = new THREE.BoxGeometry(0.04 * scale, 0.17 * scale, 0.34 * scale);
+  geometries.push(feBodyGeo, feShroudGeo, feRailGeo, feWingGeo);
 
   const feAnchor = new THREE.Group();
   feAnchor.position.set(torsoW * 0.62, torsoY, 0.38 * scale);
   const feBody = new THREE.Mesh(feBodyGeo, fatalHullMat);
-  const feRail = new THREE.Mesh(feRailGeo, fatalCrimsonMat);
-  feRail.position.set(0, 0.05 * scale, 0.22 * scale);
-  const feWingL = new THREE.Mesh(feWingGeo, fatalCrimsonMat);
+  const feShroud = new THREE.Mesh(feShroudGeo, fatalCobaltMat);
+  feShroud.position.set(0, 0.06 * scale, 0.06 * scale);
+  const feRail = new THREE.Mesh(feRailGeo, fatalBlueGlowMat);
+  feRail.position.set(0, 0.05 * scale, 0.24 * scale);
+  const feWingL = new THREE.Mesh(feWingGeo, fatalBlueGlowMat);
   feWingL.position.set(-0.12 * scale, 0.04 * scale, 0.06 * scale);
-  feWingL.rotation.z = 0.38;
-  const feWingR = new THREE.Mesh(feWingGeo, fatalCrimsonMat);
+  feWingL.rotation.z = 0.4;
+  const feWingR = new THREE.Mesh(feWingGeo, fatalBlueGlowMat);
   feWingR.position.set(0.12 * scale, 0.04 * scale, 0.06 * scale);
-  feWingR.rotation.z = -0.38;
-  feAnchor.add(feBody, feRail, feWingL, feWingR);
+  feWingR.rotation.z = -0.4;
+  feAnchor.add(feBody, feShroud, feRail, feWingL, feWingR);
   fatalErrorGroup.add(feAnchor);
   root.add(fatalErrorGroup);
 

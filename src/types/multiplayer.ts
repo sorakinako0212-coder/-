@@ -130,6 +130,7 @@ export interface MpFxEvent {
   isVortex?: boolean;
   isFlame?: boolean;
   isMissile?: boolean;
+  isDrone?: boolean;
   targetNetId?: string;
   yaw?: number;
   team?: number;
@@ -241,6 +242,7 @@ export type MpClientMsg =
       isVortex?: boolean;
       isFlame?: boolean;
       isMissile?: boolean;
+      isDrone?: boolean;
       targetNetId?: string;
       yaw?: number;
       team?: number;
