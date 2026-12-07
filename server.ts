@@ -140,6 +140,9 @@ interface ServerPlayer {
   atkWeakMult: number;
   electrifiedTimer: number;
   electrifiedWeaponId: string | null;
+  fatalDamageCutTimer: number;
+  fatalErrorProcAt: number;
+  fatalBombsByAttacker: Record<string, number>;
   kills: number;
   deaths: number;
   score: number;
@@ -204,6 +207,7 @@ interface ServerBot {
   guardCooldown?: number;
   pseudoStealth?: boolean;
   airJumpsLeft?: number;
+  fatalBombsByAttacker: Record<string, number>;
 }
 
 interface DuelBrain {
@@ -366,6 +370,47 @@ function toLobbySnapshot(room: ServerRoom): MpRoomSnapshot {
   };
 }
 
+function getTotalPlantedBombs(room: ServerRoom, attackerId: string): number {
+  let total = 0;
+  for (const p of room.players.values()) {
+    if (!p.isDead) {
+      total += p.fatalBombsByAttacker[attackerId] ?? 0;
+    }
+  }
+  for (const b of room.bots) {
+    if (!b.isDead) {
+      total += b.fatalBombsByAttacker[attackerId] ?? 0;
+    }
+  }
+  return total;
+}
+
+function maybeTriggerFatalErrorSet(
+  room: ServerRoom,
+  attacker: ServerPlayer,
+  targetWeaponRank: number,
+): { triggered: boolean; hpHeal: number; shHeal: number; damageCutSec: number } {
+  if (attacker.isDead) return { triggered: false, hpHeal: 0, shHeal: 0, damageCutSec: 0 };
+  if (!computeWeaponSetBonuses(attacker.loadoutIds).fatalError) {
+    return { triggered: false, hpHeal: 0, shHeal: 0, damageCutSec: 0 };
+  }
+  const heldRank = WEAPON_BY_ID[attacker.weaponId]?.rank ?? 1;
+  if (targetWeaponRank <= heldRank) {
+    return { triggered: false, hpHeal: 0, shHeal: 0, damageCutSec: 0 };
+  }
+  const now = Date.now();
+  if (now - attacker.fatalErrorProcAt < 160) {
+    return { triggered: false, hpHeal: 0, shHeal: 0, damageCutSec: 0 };
+  }
+  attacker.fatalErrorProcAt = now;
+  const hpHeal = Math.max(20, Math.round(attacker.maxHp * 0.24));
+  const shHeal = Math.max(18, Math.round(attacker.maxShield * 0.36));
+  attacker.hp = Math.min(attacker.maxHp, attacker.hp + hpHeal);
+  attacker.shield = Math.min(attacker.maxShield, attacker.shield + shHeal);
+  attacker.fatalDamageCutTimer = Math.max(attacker.fatalDamageCutTimer, 4.5);
+  return { triggered: true, hpHeal, shHeal, damageCutSec: 4.5 };
+}
+
 function toActorList(room: ServerRoom): MpNetActorState[] {
   const list: MpNetActorState[] = [];
   for (const p of room.players.values()) {
@@ -397,6 +442,8 @@ function toActorList(room: ServerRoom): MpNetActorState[] {
       electrified: !p.isDead && p.electrifiedTimer > 0 && p.electrifiedWeaponId === p.weaponId,
       crowBuffTimer: p.isDead ? 0 : p.crowBuffTimer,
       cyanSpiritsBuffTimer: p.isDead ? 0 : p.cyanSpiritsBuffTimer,
+      fatalDamageCutTimer: p.isDead ? 0 : p.fatalDamageCutTimer,
+      fatalBombCount: getTotalPlantedBombs(room, p.id),
       antiAimAssist: !p.isDead && p.antiAimAssist,
       weaponId: p.weaponId,
       archetype: 'trooper',
@@ -675,6 +722,9 @@ function startMatch(room: ServerRoom) {
     p.atkWeakMult = 1;
     p.electrifiedTimer = 0;
     p.electrifiedWeaponId = null;
+    p.fatalDamageCutTimer = 0;
+    p.fatalErrorProcAt = 0;
+    p.fatalBombsByAttacker = {};
     p.kills = 0;
     p.deaths = 0;
     p.score = 0;
@@ -792,6 +842,7 @@ function startMatch(room: ServerRoom) {
         guardCooldown: 0,
         pseudoStealth: false,
         airJumpsLeft: armorBonuses.doubleJump ? 1 : 0,
+        fatalBombsByAttacker: {},
       });
     }
   } else {
@@ -875,6 +926,7 @@ function startMatch(room: ServerRoom) {
         kills: 0,
         deaths: 0,
         score: 0,
+        fatalBombsByAttacker: {},
       });
     }
   }
@@ -1094,6 +1146,9 @@ function applyDamageToPlayer(
   if (victim.crowBuffTimer > 0) {
     finalDmg = Math.max(1, Math.round(finalDmg * 0.7));
   }
+  if (victim.fatalDamageCutTimer > 0) {
+    finalDmg = Math.max(1, Math.round(finalDmg * 0.6));
+  }
 
   victim.shieldRegenDelay = 3.6;
   if (attackerId && attackerId !== victim.id) {
@@ -1224,6 +1279,9 @@ function applyDamageToPlayer(
     victim.guardCooldown = 0;
     victim.orbitShield = false;
     victim.crowBuffTimer = 0;
+    victim.cyanSpiritsBuffTimer = 0;
+    victim.fatalDamageCutTimer = 0;
+    victim.fatalBombsByAttacker = {};
     victim.antiAimAssist = false;
 
     if (canDlxxxviRevive) {
@@ -1335,6 +1393,10 @@ function applyDamageToBot(
   if (special === 'cyan_echo') victim.slowTimer = Math.max(victim.slowTimer, 1.8);
   if (special === 'cyan_nova') victim.slowTimer = Math.max(victim.slowTimer, 3.0);
   if (special === 'prototype_dlxxxvi') victim.slowTimer = Math.max(victim.slowTimer, 4.2);
+  if (special === 'deadly_access') {
+    victim.slowTimer = Math.max(victim.slowTimer, 4.5);
+    victim.sensDownTimer = Math.max(victim.sensDownTimer, 4.5);
+  }
   if (special === 'stun') victim.stunTimer = 1.5;
   if (special === 'wind_blind') victim.blindTimer = 3.2;
   if (special === 'sens_down') victim.sensDownTimer = 4.5;
@@ -1404,6 +1466,7 @@ function applyDamageToBot(
     victim.atkWeakMult = 1;
     victim.electrifiedTimer = 0;
     victim.electrifiedWeaponId = null;
+    victim.fatalBombsByAttacker = {};
     if (victim.isDuelBot && room.duelBrain) {
       room.duelBrain.adaptPoints += 14;
       refreshDuelAdaptationLevel(room);
@@ -1457,6 +1520,9 @@ function handlePlayerVoidFall(room: ServerRoom, player: ServerPlayer) {
   player.guardCooldown = 0;
   player.orbitShield = false;
   player.crowBuffTimer = 0;
+  player.cyanSpiritsBuffTimer = 0;
+  player.fatalDamageCutTimer = 0;
+  player.fatalBombsByAttacker = {};
   player.antiAimAssist = false;
 
   if (canDlxxxviRevive) {
@@ -1623,6 +1689,9 @@ function tickRoom(room: ServerRoom, dt: number) {
     if (p.cyanSpiritsBuffTimer > 0) {
       p.cyanSpiritsBuffTimer = Math.max(0, p.cyanSpiritsBuffTimer - dt);
     }
+    if (p.fatalDamageCutTimer > 0) {
+      p.fatalDamageCutTimer = Math.max(0, p.fatalDamageCutTimer - dt);
+    }
     if (p.dlxxxviReviveCooldown > 0) {
       p.dlxxxviReviveCooldown = Math.max(0, p.dlxxxviReviveCooldown - dt);
     }
@@ -1704,6 +1773,7 @@ function tickRoom(room: ServerRoom, dt: number) {
         b.yaw = sp.yaw;
         b.guardTimer = 0;
         b.pseudoStealth = false;
+        b.fatalBombsByAttacker = {};
         if (b.isDuelBot && room.duelBrain) {
           const targetP = room.players.get(room.duelBrain.targetPlayerId);
           const dToTarget = targetP ? Math.hypot(targetP.x - b.x, targetP.z - b.z) : 16;
@@ -2238,6 +2308,40 @@ function tickRoom(room: ServerRoom, dt: number) {
             });
           }
         }
+      } else if (w.special === 'lethal_drone') {
+        const droneSpeed = Math.max(24, w.projectileSpeed);
+        const rightLen = Math.hypot(-dirZ, dirX) || 1;
+        const rx = -dirZ / rightLen;
+        const rz = dirX / rightLen;
+        for (const side of [-1, 1]) {
+          const dxSide = dirX + rx * side * 0.16;
+          const dySide = dirY + 0.06;
+          const dzSide = dirZ + rz * side * 0.16;
+          const dLen = Math.hypot(dxSide, dySide, dzSide) || 1;
+          broadcastRoom(room, {
+            type: 'match:fx',
+            fx: {
+              senderId: b.id,
+              kind: 'projectile',
+              startX: b.x + (dxSide / dLen) * 0.55 + rx * side * 0.2,
+              startY: originY + (dySide / dLen) * 0.55,
+              startZ: b.z + (dzSide / dLen) * 0.55 + rz * side * 0.2,
+              vx: (dxSide / dLen) * droneSpeed,
+              vy: (dySide / dLen) * droneSpeed,
+              vz: (dzSide / dLen) * droneSpeed,
+              gravityScale: 0,
+              homing: true,
+              homingTurnRate: 5.5,
+              isMissile: true,
+              targetNetId: bestTarget.ref.id,
+              team: b.team,
+              colorHex: w.accentColor,
+              radius: w.explosionRadius > 0 ? w.explosionRadius : undefined,
+              widthScale: 1.4,
+              duration: 4.0,
+            },
+          });
+        }
       } else if (w.delivery === 'projectile') {
         const projSpeed = Math.max(22, w.projectileSpeed);
         const isFlame = w.archetype === 'flamethrower';
@@ -2356,7 +2460,7 @@ function tickRoom(room: ServerRoom, dt: number) {
       }
 
       const botSensDown =
-        w.special === 'sens_down'
+        w.special === 'sens_down' || w.special === 'deadly_access'
           ? 4.5
           : w.special === 'prototype_spring' && Math.random() < 0.33
           ? 4.2
@@ -2387,6 +2491,8 @@ function tickRoom(room: ServerRoom, dt: number) {
           isCrimsonLightning ? 4.0 : undefined,
           w.special === 'slow_bleed'
             ? 3.5
+            : w.special === 'deadly_access'
+            ? 4.2
             : w.special === 'prototype_dlxxxvi'
             ? 3.5
             : w.special === 'cyan_frost'
@@ -2680,6 +2786,9 @@ async function bootstrap() {
           atkWeakMult: 1,
           electrifiedTimer: 0,
           electrifiedWeaponId: null,
+          fatalDamageCutTimer: 0,
+          fatalErrorProcAt: 0,
+          fatalBombsByAttacker: {},
           kills: 0,
           deaths: 0,
           score: 0,
@@ -2858,6 +2967,9 @@ async function bootstrap() {
           atkWeakMult: 1,
           electrifiedTimer: 0,
           electrifiedWeaponId: null,
+          fatalDamageCutTimer: 0,
+          fatalErrorProcAt: 0,
+          fatalBombsByAttacker: {},
           kills: 0,
           deaths: 0,
           score: 0,
@@ -2988,6 +3100,9 @@ async function bootstrap() {
           p.dlxxxviReviveCooldown = 0;
           p.dlxxxviRevivePending = false;
           p.dlxxxviVoidFall = false;
+          p.fatalDamageCutTimer = 0;
+          p.fatalErrorProcAt = 0;
+          p.fatalBombsByAttacker = {};
           p.lastDamagedById = '';
           p.lastDamagedAt = 0;
         }
@@ -3246,7 +3361,10 @@ async function bootstrap() {
           typeof msg.sensDownSec === 'number' && Number.isFinite(msg.sensDownSec)
             ? Math.max(0, Math.min(6, msg.sensDownSec))
             : undefined;
-        const resolvedSensDown = effectiveSpecial === 'sens_down' ? 4.5 : explicitSensDown;
+        const resolvedSensDown =
+          effectiveSpecial === 'sens_down' || effectiveSpecial === 'deadly_access'
+            ? 4.5
+            : explicitSensDown;
 
         const isEmpPulse = msg.weaponId === 'gadget_emp_pulse';
         const attackerSetBonuses = computeWeaponSetBonuses(player.loadoutIds);
@@ -3299,12 +3417,22 @@ async function bootstrap() {
               ? 3.8
               : effectiveSpecial === 'prototype_dlxxxvi'
               ? 4.2
+              : effectiveSpecial === 'deadly_access'
+              ? 4.5
               : undefined,
             effectiveSpecial === 'slow_bleed' ? 24 : undefined,
             effectiveSpecial === 'blind_nojump' ? 4.5 : undefined,
             true,
             electrifyPierceImmune,
           );
+          if (!blockedByGuard && !targetPlayer.isDead && effectiveSpecial === 'fatal_disaster') {
+            targetPlayer.fatalBombsByAttacker[player.id] =
+              (targetPlayer.fatalBombsByAttacker[player.id] ?? 0) + 1;
+          }
+          const targetWeaponRank = WEAPON_BY_ID[targetPlayer.weaponId]?.rank ?? 1;
+          const fatalRes = blockedByGuard
+            ? { triggered: false, hpHeal: 0, shHeal: 0, damageCutSec: 0 }
+            : maybeTriggerFatalErrorSet(room, player, targetWeaponRank);
           if (killed && w?.special === 'kill_stealth') {
             player.stealth = true;
             player.stealthTimer = 3.2;
@@ -3317,6 +3445,10 @@ async function bootstrap() {
               isHeadshot: blockedByGuard ? false : Boolean(msg.isHeadshot),
               killed,
               blocked: blockedByGuard,
+              fatalErrorTriggered: fatalRes.triggered || undefined,
+              fatalHealHp: fatalRes.triggered ? fatalRes.hpHeal : undefined,
+              fatalHealShield: fatalRes.triggered ? fatalRes.shHeal : undefined,
+              fatalDamageCutSec: fatalRes.triggered ? fatalRes.damageCutSec : undefined,
             });
           }
           return;
@@ -3371,6 +3503,13 @@ async function bootstrap() {
               blockedBotGuard = true;
             },
           );
+          if (!blockedBotGuard && !targetBot.isDead && effectiveSpecial === 'fatal_disaster') {
+            targetBot.fatalBombsByAttacker[player.id] =
+              (targetBot.fatalBombsByAttacker[player.id] ?? 0) + 1;
+          }
+          const fatalRes = blockedBotGuard
+            ? { triggered: false, hpHeal: 0, shHeal: 0, damageCutSec: 0 }
+            : maybeTriggerFatalErrorSet(room, player, targetBot.weapon.rank);
           if (killed && w?.special === 'kill_stealth') {
             player.stealth = true;
             player.stealthTimer = 3.2;
@@ -3383,9 +3522,123 @@ async function bootstrap() {
               isHeadshot: blockedBotGuard ? false : Boolean(msg.isHeadshot),
               killed,
               blocked: blockedBotGuard,
+              fatalErrorTriggered: fatalRes.triggered || undefined,
+              fatalHealHp: fatalRes.triggered ? fatalRes.hpHeal : undefined,
+              fatalHealShield: fatalRes.triggered ? fatalRes.shHeal : undefined,
+              fatalDamageCutSec: fatalRes.triggered ? fatalRes.damageCutSec : undefined,
             });
           }
         }
+      }
+
+      if (msg.type === 'combat:detonate_bombs') {
+        if (player.isDead) return;
+        const dmgMult = computeArmorBonuses(player.armorLoadout).damageMult;
+        for (const targetPlayer of room.players.values()) {
+          if (targetPlayer.id === player.id || targetPlayer.isDead) continue;
+          const stacks = targetPlayer.fatalBombsByAttacker[player.id] ?? 0;
+          if (stacks <= 0) continue;
+          delete targetPlayer.fatalBombsByAttacker[player.id];
+          const bombDmg = Math.max(150, Math.round(230 * dmgMult * stacks));
+          broadcastRoom(room, {
+            type: 'match:fx',
+            fx: {
+              senderId: player.id,
+              kind: 'shockwave',
+              startX: targetPlayer.x,
+              startY: targetPlayer.y + 0.95,
+              startZ: targetPlayer.z,
+              colorHex: '#f43f5e',
+              radius: 4.2 + stacks * 0.6,
+            },
+          });
+          const killed = applyDamageToPlayer(
+            room,
+            targetPlayer,
+            bombDmg,
+            player.id,
+            'フェイタル・ディザスター起爆',
+            false,
+            false,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            1,
+            0.5,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            false,
+          );
+          const targetWeaponRank = WEAPON_BY_ID[targetPlayer.weaponId]?.rank ?? 1;
+          const fatalRes = maybeTriggerFatalErrorSet(room, player, targetWeaponRank);
+          sendMsg(ws, {
+            type: 'match:hit_confirm',
+            targetId: targetPlayer.id,
+            damage: bombDmg,
+            isHeadshot: false,
+            killed,
+            fatalErrorTriggered: fatalRes.triggered || undefined,
+            fatalHealHp: fatalRes.triggered ? fatalRes.hpHeal : undefined,
+            fatalHealShield: fatalRes.triggered ? fatalRes.shHeal : undefined,
+            fatalDamageCutSec: fatalRes.triggered ? fatalRes.damageCutSec : undefined,
+          });
+        }
+
+        for (const targetBot of room.bots) {
+          if (targetBot.isDead) continue;
+          const stacks = targetBot.fatalBombsByAttacker[player.id] ?? 0;
+          if (stacks <= 0) continue;
+          delete targetBot.fatalBombsByAttacker[player.id];
+          const bombDmg = Math.max(150, Math.round(230 * dmgMult * stacks));
+          broadcastRoom(room, {
+            type: 'match:fx',
+            fx: {
+              senderId: player.id,
+              kind: 'shockwave',
+              startX: targetBot.x,
+              startY: targetBot.y + 0.95,
+              startZ: targetBot.z,
+              colorHex: '#f43f5e',
+              radius: 4.2 + stacks * 0.6,
+            },
+          });
+          const killed = applyDamageToBot(
+            room,
+            targetBot,
+            bombDmg,
+            player.id,
+            'フェイタル・ディザスター起爆',
+            false,
+            'none',
+            undefined,
+            undefined,
+            undefined,
+            1,
+            undefined,
+            undefined,
+            false,
+          );
+          const fatalRes = maybeTriggerFatalErrorSet(room, player, targetBot.weapon.rank);
+          sendMsg(ws, {
+            type: 'match:hit_confirm',
+            targetId: targetBot.id,
+            damage: bombDmg,
+            isHeadshot: false,
+            killed,
+            fatalErrorTriggered: fatalRes.triggered || undefined,
+            fatalHealHp: fatalRes.triggered ? fatalRes.hpHeal : undefined,
+            fatalHealShield: fatalRes.triggered ? fatalRes.shHeal : undefined,
+            fatalDamageCutSec: fatalRes.triggered ? fatalRes.damageCutSec : undefined,
+          });
+        }
+        return;
       }
     });
 

@@ -208,7 +208,7 @@ class SoundEngine {
       archetype === 'kurozakura_saisei'
     ) {
       // High-energy crack + sub punch
-      const isCheckmate = archetype === 'checkmate_sniper';
+      const isCheckmate = archetype === 'checkmate_sniper' || archetype === 'fatal_disaster';
       const dur = isCheckmate ? 0.11 : archetype === 'kurozakura_saisei' ? 0.15 : 0.23;
       const osc = ctx.createOscillator();
       osc.type =
@@ -218,6 +218,7 @@ class SoundEngine {
         archetype === 'kurozakura_saisei' ||
         archetype === 'soul_sniper' ||
         archetype === 'prototype_dlxxxvi' ||
+        archetype === 'fatal_disaster' ||
         isCheckmate
           ? 'sawtooth'
           : 'triangle';
@@ -226,6 +227,8 @@ class SoundEngine {
           ? 1120
           : archetype === 'railgun'
           ? 880
+          : archetype === 'fatal_disaster'
+          ? 820
           : archetype === 'prototype_dlxxxvi'
           ? 760
           : isCheckmate
@@ -252,6 +255,20 @@ class SoundEngine {
       noise.connect(bp).connect(nGain).connect(ctx.destination);
       noise.start(t);
       noise.stop(t + dur + 0.01);
+      return;
+    }
+
+    if (archetype === 'lethal_drone_system') {
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(520, t);
+      osc.frequency.exponentialRampToValueAtTime(1140, t + 0.13);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.14, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.15);
       return;
     }
 
@@ -288,7 +305,8 @@ class SoundEngine {
       archetype === 'heavy_shotgun' ||
       archetype === 'bird_strike' ||
       archetype === 'inori_senga' ||
-      archetype === 'kakuzakura_hakai';
+      archetype === 'kakuzakura_hakai' ||
+      archetype === 'deadly_access';
     const isGatling = archetype === 'gatling' || archetype === 'smg';
     const dur = isShotgun ? 0.18 : isGatling ? 0.065 : 0.11;
 
@@ -345,6 +363,23 @@ class SoundEngine {
     noise.connect(lp).connect(ng).connect(ctx.destination);
     noise.start(t);
     noise.stop(t + 0.47);
+  }
+
+  public playBombDetonate() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(980, t);
+    osc.frequency.exponentialRampToValueAtTime(220, t + 0.11);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.16, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+    osc.connect(g).connect(ctx.destination);
+    osc.start(t);
+    osc.stop(t + 0.13);
+    this.playExplosion(1.15);
   }
 
   public playPrototypeLaser() {

@@ -1262,6 +1262,7 @@ export default function App() {
             onPause={() => engineRef.current?.pauseGame()}
             onSelectSlot={(slot) => engineRef.current?.equipSlot(slot)}
             onTriggerGadget={(slot) => engineRef.current?.triggerGadget(slot)}
+            onDetonateBombs={() => engineRef.current?.triggerDetonateFatalBombs()}
           />
           {touchActive && !settingsOpen && hud.respawnTimer <= 0 && (
             <TouchControls
@@ -1271,6 +1272,7 @@ export default function App() {
               guardActive={hud.guardActive}
               guardRemaining={hud.guardRemaining}
               gadgetStates={hud.gadgetStates}
+              fatalBombCount={hud.fatalBombCount ?? 0}
               buttonSizes={settings.touchButtonSizes}
               buttonPositions={settings.touchButtonPositions}
               onMove={(x, y) => engineRef.current?.setTouchMove(x, y)}
@@ -1282,6 +1284,7 @@ export default function App() {
               onGuard={() => engineRef.current?.triggerGuard()}
               onReload={() => engineRef.current?.triggerReloadAction()}
               onGadget={(slot) => engineRef.current?.triggerGadget(slot)}
+              onDetonateBombs={() => engineRef.current?.triggerDetonateFatalBombs()}
             />
           )}
         </>

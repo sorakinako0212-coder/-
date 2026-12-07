@@ -2,6 +2,7 @@ import React from 'react';
 import {
   Cpu,
   Crosshair,
+  Flame,
   Pause,
   Shield,
   Sliders,
@@ -35,6 +36,7 @@ interface HUDProps {
   onPause: () => void;
   onSelectSlot: (slot: WeaponSlotId) => void;
   onTriggerGadget: (slot: GadgetSlotId) => void;
+  onDetonateBombs?: () => void;
 }
 
 const SLOTS: WeaponSlotId[] = [1, 2, 3, 4, 5, 6];
@@ -59,6 +61,7 @@ export const HUD: React.FC<HUDProps> = ({
   onPause,
   onSelectSlot,
   onTriggerGadget,
+  onDetonateBombs,
 }) => {
   const activeWeapon = WEAPON_BY_ID[loadout[hud.activeSlot]];
   const activeState = hud.slotStates[hud.activeSlot];
@@ -187,6 +190,9 @@ export const HUD: React.FC<HUDProps> = ({
         hud.crowKillSetEquipped ||
         hud.prototypeSetEquipped ||
         hud.cyanSpiritsEquipped ||
+        hud.fatalErrorEquipped ||
+        (hud.fatalDamageCutTimer ?? 0) > 0.05 ||
+        hud.deadlyAccessBurstActive ||
         hud.statusImmune ||
         hud.doubleJumpEnabled ||
         (hud.bloodlustTimer ?? 0) > 0.05 ||
@@ -262,6 +268,20 @@ export const HUD: React.FC<HUDProps> = ({
               シアン・スピリッツ · 盾+50 / 装填+45% / ダッシュ短縮 (キル覚醒待機)
             </div>
           ) : null}
+          {(hud.fatalDamageCutTimer ?? 0) > 0.05 ? (
+            <div className="px-2.5 py-0.5 rounded-lg bg-[#260812]/95 border-2 border-rose-400 text-rose-100 text-[11px] font-mono-num font-bold shadow-[0_0_14px_rgba(244,63,94,0.5)] whitespace-nowrap">
+              致命的なエラー · ダメージカットシールド(40%軽減) · {(hud.fatalDamageCutTimer ?? 0).toFixed(1)}s
+            </div>
+          ) : hud.fatalErrorEquipped ? (
+            <div className="px-2.5 py-0.5 rounded-lg bg-[#1c070e]/92 border border-rose-500/75 text-rose-200 text-[11px] font-mono-num font-semibold shadow-md whitespace-nowrap">
+              致命的なエラー · ガード減速半減 / 格上武器へ攻撃時回復・軽減盾
+            </div>
+          ) : null}
+          {hud.deadlyAccessBurstActive && (
+            <div className="px-2.5 py-0.5 rounded-lg bg-[#290913]/95 border border-rose-400/90 text-rose-200 text-[11px] font-mono-num font-bold shadow-md whitespace-nowrap">
+              デッドリー・アクセス · 全弾自動掃射中
+            </div>
+          )}
           {hud.dlxxxviEquipped && (
             (hud.dlxxxviReviveCooldown ?? 0) > 0.05 ? (
               <div className="px-2.5 py-0.5 rounded-lg bg-[#160e18]/92 border border-slate-500/75 text-slate-300 text-[11px] font-mono-num font-semibold shadow-md whitespace-nowrap">
@@ -978,6 +998,26 @@ export const HUD: React.FC<HUDProps> = ({
             </span>
           </div>
         </div>
+      )}
+
+      {/* Fatal Disaster Planted Bombs Detonate Button (Desktop / Non-touch) */}
+      {!touchActive && (hud.fatalBombCount ?? 0) > 0 && (
+        <button
+          type="button"
+          onPointerDown={(e) => {
+            if (e.pointerType === 'mouse' && e.button !== 0) return;
+            e.stopPropagation();
+            e.preventDefault();
+            onDetonateBombs?.();
+          }}
+          onClick={(e) => {
+            if (e.detail === 0) onDetonateBombs?.();
+          }}
+          className="fixed bottom-24 md:bottom-24 lg:bottom-40 right-4 hidden md:flex items-center gap-2 px-3.5 py-2 rounded-lg bg-rose-950/95 hover:bg-rose-900 border-2 border-rose-400 text-rose-100 text-xs font-mono-num font-bold shadow-[0_0_18px_rgba(244,63,94,0.55)] pointer-events-auto cursor-pointer z-20 animate-pulse"
+        >
+          <Flame className="w-4 h-4 text-rose-300 shrink-0" />
+          <span>時限爆弾一斉起爆 [X] ({hud.fatalBombCount}個)</span>
+        </button>
       )}
 
       {/* Desktop Gadget 2-Slot Dock [Q] & [E] */}

@@ -69,6 +69,8 @@ export interface MpNetActorState {
   electrified?: boolean;
   crowBuffTimer?: number;
   cyanSpiritsBuffTimer?: number;
+  fatalDamageCutTimer?: number;
+  fatalBombCount?: number;
   antiAimAssist?: boolean;
   weaponId: string;
   archetype: EnemyArchetype;
@@ -218,6 +220,9 @@ export type MpClientMsg =
       atkWeakFactor?: number;
     }
   | {
+      type: 'combat:detonate_bombs';
+    }
+  | {
       type: 'combat:fx';
       kind: MpFxKind;
       startX: number;
@@ -351,6 +356,10 @@ export type MpServerMsg =
       isHeadshot: boolean;
       killed: boolean;
       blocked?: boolean;
+      fatalErrorTriggered?: boolean;
+      fatalHealHp?: number;
+      fatalHealShield?: number;
+      fatalDamageCutSec?: number;
     }
   | {
       type: 'match:killfeed';

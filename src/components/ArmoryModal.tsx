@@ -5,6 +5,7 @@ import {
   computeWeaponSetBonuses,
   CROW_MOMENTUM_SET_IDS,
   CYAN_SPIRITS_SET_IDS,
+  FATAL_ERROR_SET_IDS,
   getWeaponsBySlot,
   PROTOTYPE_SERIES_SET_IDS,
   RANK_STYLES,
@@ -104,6 +105,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
           const crowCount = CROW_MOMENTUM_SET_IDS.filter((id) => ownedSet.has(id)).length;
           const protoCount = PROTOTYPE_SERIES_SET_IDS.filter((id) => ownedSet.has(id)).length;
           const cyanCount = CYAN_SPIRITS_SET_IDS.filter((id) => ownedSet.has(id)).length;
+          const fatalCount = FATAL_ERROR_SET_IDS.filter((id) => ownedSet.has(id)).length;
           return (
             <div className="px-4 sm:px-6 py-2 bg-[#090e18] border-b border-slate-800/90 flex flex-wrap items-center gap-2 text-[11px] shrink-0">
               <div
@@ -145,6 +147,16 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
               >
                 <span className="font-mono-num">[{cyanCount}/3]</span>
                 <span>《シアン・スピリッツ》蒼精3種: 最大シールド+50 / 装填+45% / ダッシュCT短縮 & キル時HP30・盾50回復＋6s速度+25%・攻撃+20%</span>
+              </div>
+              <div
+                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border ${
+                  sets.fatalError
+                    ? 'bg-rose-950/70 border-rose-500/85 text-rose-100 font-bold'
+                    : 'bg-slate-900/70 border-slate-800 text-slate-400'
+                }`}
+              >
+                <span className="font-mono-num">[{fatalCount}/3]</span>
+                <span>「致命的なエラー」デッドリー・アクセス＋リーサル・ドローン＋フェイタル・ディザスター: 格上☆武器の敵へ攻撃時HP・盾大回復＆ダメージカット盾付与 / ガード中減速半減</span>
               </div>
             </div>
           );

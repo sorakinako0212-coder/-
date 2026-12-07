@@ -361,6 +361,37 @@ export const WEAPONS: WeaponDef[] = [
     description:
       '蒼き精霊結晶を内蔵したシアン系統の高レートパルスカービン。滑らかな精密連射と機動力を両立し、命中時に自身のシールドを+2吸収しつつ敵に凍結スロウを付与する。',
   },
+  {
+    id: 'deadly_access',
+    slot: 1,
+    category: 'auto',
+    name: 'Deadly Access',
+    jpName: 'デッドリー・アクセス',
+    rank: 3,
+    archetype: 'deadly_access',
+    fireMode: 'auto',
+    delivery: 'hitscan',
+    special: 'deadly_access',
+    damage: 11,
+    headshotMult: 1.5,
+    fireRate: 3.6,
+    magSize: 8,
+    reloadTime: 1.65,
+    spread: 0.095,
+    recoilKick: 0.044,
+    pellets: 14,
+    projectileSpeed: 0,
+    gravityScale: 0,
+    explosionRadius: 0,
+    range: 46,
+    zoomFov: 60,
+    moveSpeedMult: 1.04,
+    primaryColor: '#111827',
+    accentColor: '#f43f5e',
+    traitLabel: '全弾自動連続射撃散弾 · 14粒広拡散 · 強減速＆感度大幅低下',
+    description:
+      '致命的なエラー系統の枠1連射ショットガン。一度射撃すると弾薬が尽きるまで前方に14粒の高拡散散弾を撃ち続け、命中した敵に強い減速と視点感度低下を与える。',
+  },
 
   // =========================================================
   // 枠2: 単射系武器 (semi)
@@ -1492,6 +1523,37 @@ export const WEAPONS: WeaponDef[] = [
     description:
       '浮遊する精霊プリズム環から極低温の氷蒼レーザーを放つ特殊兵器。着弾点に半径5.5mの蒼精衝撃波を発生させ、周囲の敵をまとめて吹き飛ばしつつ凍結スロウを与える。',
   },
+  {
+    id: 'lethal_drone_system',
+    slot: 5,
+    category: 'special',
+    name: 'Lethal Drone System',
+    jpName: 'リーサル・ドローンシステム',
+    rank: 4,
+    archetype: 'lethal_drone_system',
+    fireMode: 'semi',
+    delivery: 'projectile',
+    special: 'lethal_drone',
+    damage: 74,
+    headshotMult: 1.5,
+    fireRate: 1.45,
+    magSize: 4,
+    reloadTime: 2.2,
+    spread: 0.08,
+    recoilKick: 0.026,
+    pellets: 2,
+    projectileSpeed: 29,
+    gravityScale: 0,
+    explosionRadius: 3.2,
+    range: 95,
+    zoomFov: 58,
+    moveSpeedMult: 1.05,
+    primaryColor: '#111827',
+    accentColor: '#f43f5e',
+    traitLabel: '2機同時追尾ドローン · リロード中にHP&シールド合計80%回復',
+    description:
+      '致命的なエラー系統の特殊兵装。敵を追尾する小型戦闘ドローンを2機同時に射出し、さらにリロード動作中は自身のHPとシールドを徐々に大きく回復（完了で各8割回復）させる。',
+  },
 
   // =========================================================
   // 枠6: スナイパー枠 (sniper)
@@ -1767,6 +1829,37 @@ export const WEAPONS: WeaponDef[] = [
     description:
       '白銀と鮮やかな蒼紫(#7b68ee)を基調としたプロトタイプ系スナイパーライフル。チェックメイト級の強力なエイムアシストを備え、命中した敵の移動速度を大きく低下させる。さらにこの武器を装備中に敵へ倒された際、相手にポイントを与えず3秒後にその場で復活し、復活後3秒間の無敵時間を獲得する（クールタイム44秒）。',
   },
+  {
+    id: 'fatal_disaster',
+    slot: 6,
+    category: 'sniper',
+    name: 'Fatal Disaster',
+    jpName: 'フェイタル・ディザスター',
+    rank: 3,
+    archetype: 'fatal_disaster',
+    fireMode: 'semi',
+    delivery: 'hitscan',
+    special: 'fatal_disaster',
+    damage: 480,
+    headshotMult: 1.5,
+    fireRate: 3.8,
+    magSize: 7,
+    reloadTime: 1.65,
+    spread: 0.0002,
+    recoilKick: 0.048,
+    pellets: 1,
+    projectileSpeed: 0,
+    gravityScale: 0,
+    explosionRadius: 0,
+    range: 280,
+    zoomFov: 20,
+    moveSpeedMult: 1.0,
+    primaryColor: '#111827',
+    accentColor: '#f43f5e',
+    traitLabel: '高レート高火力狙撃 · 命中敵へ時限爆弾付与＆任意爆破[X]',
+    description:
+      '致命的なエラー系統の高レート高火力スナイパーライフル。命中した敵に時限爆弾をスタック付与し、[X]キーまたは爆破ボタンで任意のタイミングに一斉起爆させることができる。',
+  },
 ];
 
 export const WEAPON_BY_ID: Record<string, WeaponDef> = Object.fromEntries(
@@ -1791,6 +1884,7 @@ export interface WeaponSetBonusState {
   crowMomentum: boolean;
   prototypeResonance: boolean;
   cyanSpirits: boolean;
+  fatalError: boolean;
 }
 
 export const SAKURA_RESIST_SET_IDS = [
@@ -1817,6 +1911,12 @@ export const CYAN_SPIRITS_SET_IDS = [
   'cyan_spirit_lance',
 ] as const;
 
+export const FATAL_ERROR_SET_IDS = [
+  'deadly_access',
+  'lethal_drone_system',
+  'fatal_disaster',
+] as const;
+
 export function computeWeaponSetBonuses(
   weaponIds: Iterable<string>,
 ): WeaponSetBonusState {
@@ -1826,5 +1926,6 @@ export function computeWeaponSetBonuses(
     crowMomentum: CROW_MOMENTUM_SET_IDS.every((id) => owned.has(id)),
     prototypeResonance: PROTOTYPE_SERIES_SET_IDS.every((id) => owned.has(id)),
     cyanSpirits: CYAN_SPIRITS_SET_IDS.every((id) => owned.has(id)),
+    fatalError: FATAL_ERROR_SET_IDS.every((id) => owned.has(id)),
   };
 }

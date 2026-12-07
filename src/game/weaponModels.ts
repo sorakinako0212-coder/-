@@ -78,7 +78,10 @@ export function buildWeaponViewModel(
     weapon.archetype === 'prototype_kq_h4ru' ||
     weapon.archetype === 'cyan_carbine' ||
     weapon.archetype === 'cyan_revolver' ||
-    weapon.archetype === 'cyan_lance';
+    weapon.archetype === 'cyan_lance' ||
+    weapon.archetype === 'deadly_access' ||
+    weapon.archetype === 'lethal_drone_system' ||
+    weapon.archetype === 'fatal_disaster';
 
   const isProtoSpring = weapon.archetype === 'prototype_spring';
   const isProtoDlxxxvi = weapon.archetype === 'prototype_dlxxxvi';
@@ -1571,6 +1574,64 @@ export function buildWeaponViewModel(
       root.add(halo);
       spinner = halo;
       muzzlePoint.position.set(0, 0.01, -0.64);
+      break;
+    }
+
+    case 'deadly_access': {
+      // 【デッドリー・アクセス】 Fatal-Error full-auto drum combat shotgun
+      addBox(0.088, 0.098, 0.44, 0, 0, -0.05, bodyMat);
+      addBox(0.05, 0.135, 0.055, 0, -0.1, 0.08, gripMat, root, 0.24);
+      // High-capacity drum magazine with crimson glitch ribs
+      addCyl(0.068, 0.068, 0.075, 12, 0, -0.115, -0.06, gripMat, root, Math.PI / 2);
+      addCyl(0.071, 0.071, 0.018, 12, 0, -0.115, -0.06, accentMat, root, Math.PI / 2);
+      // Wide ventilated shotgun shroud + spreader choke muzzle
+      addBox(0.078, 0.072, 0.34, 0, 0.025, -0.34, steelMat);
+      addBox(0.092, 0.022, 0.32, 0, 0.052, -0.33, bodyMat);
+      addBox(0.014, 0.048, 0.3, -0.046, 0.02, -0.32, accentMat);
+      addBox(0.014, 0.048, 0.3, 0.046, 0.02, -0.32, accentMat);
+      addBox(0.086, 0.064, 0.06, 0, 0.022, -0.52, edgeSilverMat);
+      addBox(0.016, 0.036, 0.026, 0, 0.072, -0.12, accentMat);
+      muzzlePoint.position.set(0, 0.024, -0.56);
+      break;
+    }
+
+    case 'lethal_drone_system': {
+      // 【リーサル・ドローンシステム】 Twin-bay homing drone carrier & recharge core
+      addBox(0.115, 0.092, 0.4, 0, -0.01, -0.06, bodyMat);
+      addBox(0.052, 0.13, 0.056, 0, -0.1, 0.07, gripMat, root, 0.22);
+      // Crimson recharge battery core
+      addBox(0.066, 0.06, 0.18, 0, 0.048, -0.06, accentMat);
+      addBox(0.074, 0.018, 0.24, 0, 0.072, -0.08, steelMat);
+      // Left & Right drone launch rails + docked micro-drones
+      addBox(0.034, 0.034, 0.34, -0.085, 0.015, -0.22, edgeSilverMat);
+      addBox(0.034, 0.034, 0.34, 0.085, 0.015, -0.22, edgeSilverMat);
+      const droneBayGyro = new THREE.Group();
+      droneBayGyro.position.set(0, 0.02, -0.38);
+      for (const side of [-1, 1] as const) {
+        addBox(0.048, 0.028, 0.095, side * 0.09, 0, 0, bodyMat, droneBayGyro);
+        addBox(0.064, 0.01, 0.04, side * 0.09, 0.016, 0, accentMat, droneBayGyro);
+      }
+      root.add(droneBayGyro);
+      spinner = droneBayGyro;
+      muzzlePoint.position.set(0, 0.02, -0.45);
+      break;
+    }
+
+    case 'fatal_disaster': {
+      // 【フェイタル・ディザスター】 High-rate cyber-glitch sniper with split accelerator rails
+      addBox(0.074, 0.092, 0.48, 0, 0, -0.06, bodyMat);
+      addBox(0.05, 0.13, 0.054, 0, -0.1, 0.08, gripMat, root, 0.24);
+      addBox(0.046, 0.088, 0.072, 0, -0.07, -0.1, accentMat);
+      // Split cyber-glitch dual long barrel rails
+      addBox(0.022, 0.022, 0.62, -0.022, 0.024, -0.52, edgeSilverMat);
+      addBox(0.022, 0.022, 0.62, 0.022, 0.024, -0.52, edgeSilverMat);
+      addBox(0.018, 0.018, 0.58, 0, 0.024, -0.5, accentMat);
+      // Crimson holo-scope housing
+      addCyl(0.03, 0.03, 0.24, 10, 0, 0.092, -0.08, steelMat, root, Math.PI / 2);
+      addCyl(0.026, 0.026, 0.02, 10, 0, 0.092, -0.2, accentMat, root, Math.PI / 2);
+      addBox(0.012, 0.075, 0.18, -0.045, 0.035, -0.34, accentMat, root, 0, 0, 0.35);
+      addBox(0.012, 0.075, 0.18, 0.045, 0.035, -0.34, accentMat, root, 0, 0, -0.35);
+      muzzlePoint.position.set(0, 0.024, -0.84);
       break;
     }
   }

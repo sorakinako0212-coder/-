@@ -45,7 +45,10 @@ export type WeaponSpecialEffect =
   | 'blind_nojump'
   | 'cyan_frost'
   | 'cyan_echo'
-  | 'cyan_nova';
+  | 'cyan_nova'
+  | 'lethal_drone'
+  | 'deadly_access'
+  | 'fatal_disaster';
 
 export type WeaponArchetype =
   | 'smg'
@@ -98,7 +101,10 @@ export type WeaponArchetype =
   | 'kakuzakura_hakai'
   | 'cyan_carbine'
   | 'cyan_revolver'
-  | 'cyan_lance';
+  | 'cyan_lance'
+  | 'lethal_drone_system'
+  | 'deadly_access'
+  | 'fatal_disaster';
 
 export interface WeaponDef {
   id: string;
@@ -400,6 +406,10 @@ export interface HudSnapshot {
   prototypeSetEquipped?: boolean;
   cyanSpiritsEquipped?: boolean;
   cyanSpiritsBuffTimer?: number;
+  fatalErrorEquipped?: boolean;
+  fatalDamageCutTimer?: number;
+  fatalBombCount?: number;
+  deadlyAccessBurstActive?: boolean;
   statusImmune?: boolean;
   doubleJumpEnabled?: boolean;
   bloodlustTimer?: number;

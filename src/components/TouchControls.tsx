@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { ArrowUp, Cpu, Crosshair, RotateCw, Shield, Target, Zap } from 'lucide-react';
+import { ArrowUp, Cpu, Crosshair, Flame, RotateCw, Shield, Target, Zap } from 'lucide-react';
 import {
   GadgetSlotId,
   GadgetSlotState,
@@ -15,6 +15,7 @@ interface TouchControlsProps {
   guardActive: boolean;
   guardRemaining: number;
   gadgetStates: Record<GadgetSlotId, GadgetSlotState>;
+  fatalBombCount?: number;
   buttonSizes: TouchButtonSizes;
   buttonPositions: TouchButtonPositions;
   onMove: (x: number, y: number) => void;
@@ -26,6 +27,7 @@ interface TouchControlsProps {
   onGuard: () => void;
   onReload: () => void;
   onGadget: (slot: GadgetSlotId) => void;
+  onDetonateBombs?: () => void;
 }
 
 export const TouchControls: React.FC<TouchControlsProps> = ({
@@ -35,6 +37,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
   guardActive,
   guardRemaining,
   gadgetStates,
+  fatalBombCount = 0,
   buttonSizes,
   buttonPositions,
   onMove,
@@ -46,6 +49,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
   onGuard,
   onReload,
   onGadget,
+  onDetonateBombs,
 }) => {
   const [knobOffset, setKnobOffset] = useState({ x: 0, y: 0 });
   const [firing, setFiring] = useState(false);
@@ -532,6 +536,32 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
           {guardActive ? 'ガード中' : '攻撃'}
         </span>
       </button>
+
+      {/* Fatal Disaster Planted Bombs Detonate Touch Button */}
+      {fatalBombCount > 0 && onDetonateBombs && (
+        <button
+          type="button"
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            e.preventDefault();
+            onDetonateBombs();
+          }}
+          className="fixed rounded-full border-2 border-rose-300 bg-rose-600/95 active:bg-rose-400 text-white flex flex-col items-center justify-center pointer-events-auto touch-none shadow-[0_0_18px_rgba(244,63,94,0.75)] cursor-pointer animate-pulse"
+          style={{
+            left: `${posFire.x}%`,
+            bottom: `${Math.min(88, posFire.y + 15)}%`,
+            transform: 'translate(-50%, 50%)',
+            width: `${Math.round(52 * fireScale)}px`,
+            height: `${Math.round(52 * fireScale)}px`,
+          }}
+          aria-label="時限爆弾起爆"
+        >
+          <Flame className="w-4 h-4 text-amber-200" />
+          <span className="font-mono-num font-bold leading-none mt-0.5 text-[10px]">
+            起爆 {fatalBombCount}
+          </span>
+        </button>
+      )}
     </div>
   );
 };
