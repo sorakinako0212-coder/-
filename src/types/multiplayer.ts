@@ -68,6 +68,8 @@ export interface MpNetActorState {
   guarding?: boolean;
   electrified?: boolean;
   crowBuffTimer?: number;
+  cyanSpiritsBuffTimer?: number;
+  antiAimAssist?: boolean;
   weaponId: string;
   archetype: EnemyArchetype;
   armorLoadout: ArmorLoadoutMap;
@@ -96,15 +98,42 @@ export interface MpChatMessage {
   timestamp: number;
 }
 
+export type MpFxKind =
+  | 'tracer'
+  | 'shockwave'
+  | 'lightning'
+  | 'feet_aura'
+  | 'crimson_drop'
+  | 'projectile'
+  | 'turret_spawn'
+  | 'gadget_spawn'
+  | 'gadget_remove';
+
 export interface MpFxEvent {
   senderId: string;
-  kind: 'tracer' | 'shockwave' | 'lightning' | 'feet_aura' | 'crimson_drop';
+  kind: MpFxKind;
   startX: number;
   startY: number;
   startZ: number;
   endX?: number;
   endY?: number;
   endZ?: number;
+  vx?: number;
+  vy?: number;
+  vz?: number;
+  gravityScale?: number;
+  homing?: boolean;
+  homingTurnRate?: number;
+  isDisc?: boolean;
+  isVortex?: boolean;
+  isFlame?: boolean;
+  isMissile?: boolean;
+  targetNetId?: string;
+  yaw?: number;
+  team?: number;
+  defId?: string;
+  entityId?: string;
+  primaryHex?: string;
   colorHex: string;
   radius?: number;
   widthScale?: number;
@@ -160,6 +189,7 @@ export type MpClientMsg =
       reloadStealth?: boolean;
       orbitShield: boolean;
       guarding?: boolean;
+      antiAimAssist?: boolean;
       loadoutIds?: string[];
     }
   | {
@@ -189,13 +219,29 @@ export type MpClientMsg =
     }
   | {
       type: 'combat:fx';
-      kind: 'tracer' | 'shockwave' | 'lightning' | 'feet_aura' | 'crimson_drop';
+      kind: MpFxKind;
       startX: number;
       startY: number;
       startZ: number;
       endX?: number;
       endY?: number;
       endZ?: number;
+      vx?: number;
+      vy?: number;
+      vz?: number;
+      gravityScale?: number;
+      homing?: boolean;
+      homingTurnRate?: number;
+      isDisc?: boolean;
+      isVortex?: boolean;
+      isFlame?: boolean;
+      isMissile?: boolean;
+      targetNetId?: string;
+      yaw?: number;
+      team?: number;
+      defId?: string;
+      entityId?: string;
+      primaryHex?: string;
       colorHex: string;
       radius?: number;
       widthScale?: number;
@@ -258,6 +304,7 @@ export type MpServerMsg =
       halveAmmo?: boolean;
       electrifySec?: number;
       electrifyWeaponId?: string;
+      electrifyPierceImmune?: boolean;
       slowSec?: number;
       bleedSec?: number;
       bleedDps?: number;

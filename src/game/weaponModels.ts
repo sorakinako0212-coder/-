@@ -75,7 +75,10 @@ export function buildWeaponViewModel(
     weapon.archetype === 'anima_ghostwriter' ||
     weapon.archetype === 'prototype_spring' ||
     weapon.archetype === 'prototype_dlxxxvi' ||
-    weapon.archetype === 'prototype_kq_h4ru';
+    weapon.archetype === 'prototype_kq_h4ru' ||
+    weapon.archetype === 'cyan_carbine' ||
+    weapon.archetype === 'cyan_revolver' ||
+    weapon.archetype === 'cyan_lance';
 
   const isProtoSpring = weapon.archetype === 'prototype_spring';
   const isProtoDlxxxvi = weapon.archetype === 'prototype_dlxxxvi';
@@ -102,9 +105,9 @@ export function buildWeaponViewModel(
   });
 
   const crystalVioletMat = new THREE.MeshStandardMaterial({
-    color: 0xc4b5fd,
-    emissive: 0x9333ea,
-    emissiveIntensity: 1.25,
+    color: 0x7b68ee,
+    emissive: 0x7b68ee,
+    emissiveIntensity: 1.35,
     transparent: true,
     opacity: 0.78,
     roughness: 0.14,
@@ -112,8 +115,8 @@ export function buildWeaponViewModel(
   });
 
   const crystalPinkMat = new THREE.MeshStandardMaterial({
-    color: 0xfbcfe8,
-    emissive: 0xec4899,
+    color: 0x7b68ee,
+    emissive: 0x7b68ee,
     emissiveIntensity: 1.35,
     transparent: true,
     opacity: 0.8,
@@ -129,6 +132,16 @@ export function buildWeaponViewModel(
     opacity: 0.52,
     roughness: 0.12,
     metalness: 0.15,
+  });
+
+  const crystalCyanMat = new THREE.MeshStandardMaterial({
+    color: 0xa5f3fc,
+    emissive: 0x06b6d4,
+    emissiveIntensity: 1.45,
+    transparent: true,
+    opacity: 0.82,
+    roughness: 0.12,
+    metalness: 0.35,
   });
 
   const muzzlePoint = new THREE.Object3D();
@@ -788,7 +801,7 @@ export function buildWeaponViewModel(
     }
 
     case 'prototype_kq_h4ru': {
-      // 《プロトタイプ・KQ:H4R_U》 白銀×ピンクのプロトタイプ系グラップラー刀（刀先端から射出）
+      // 《プロトタイプ・KQ:H4R_U》 白銀×#7b68eeのプロトタイプ系グラップラー刀（刀先端から射出）
       const tiltWrap = new THREE.Group();
       tiltWrap.position.set(0.01, -0.03, -0.08);
       tiltWrap.rotation.set(0, 0.1, 0.16);
@@ -1231,7 +1244,7 @@ export function buildWeaponViewModel(
     }
 
     case 'prototype_dlxxxvi': {
-      // 《プロトタイプ・DLXXXVI》 白銀×ピンクのプロトタイプ系精密スナイパーライフル
+      // 《プロトタイプ・DLXXXVI》 白銀×#7b68eeのプロトタイプ系精密スナイパーライフル
       // Silver beveled main receiver chassis & rear stock
       addBox(0.074, 0.09, 0.56, 0, 0.002, -0.1, bodyMat);
       addBox(0.082, 0.024, 0.44, 0, 0.026, -0.14, edgeSilverMat);
@@ -1288,7 +1301,7 @@ export function buildWeaponViewModel(
     }
 
     case 'prototype_spring': {
-      // 《プロトタイプ・スプリング》 両腕装着型の白銀＆シャンパンゴールド＆紫晶ブレード兵装
+      // 《プロトタイプ・スプリング》 両腕装着型の白銀＆シャンパンゴールド＆#7b68eeブレード兵装
       muzzlePointLeft = new THREE.Object3D();
 
       // Upper & lower swept emitter blades (2D profile in XZ/XY mapped along -Z via ry = PI/2)
@@ -1487,6 +1500,79 @@ export function buildWeaponViewModel(
       muzzlePoint.position.set(0, 0.015, -0.69);
       break;
     }
+
+    case 'cyan_carbine': {
+      // 《蒼精・テンペスト》 Frost-slate & luminous cyan spirit pulse carbine
+      addBox(0.082, 0.098, 0.44, 0, 0.005, -0.09, bodyMat);
+      addBox(0.068, 0.024, 0.38, 0, 0.064, -0.1, edgeSilverMat);
+      // Exposed floating cyan crystal spirit core along top-side channel
+      addBox(0.044, 0.036, 0.24, 0, 0.032, -0.22, crystalCyanMat);
+      addBox(0.088, 0.016, 0.3, 0, 0.01, -0.14, accentMat);
+      // Swept cyan wing heat-sink fins
+      addBox(0.012, 0.048, 0.18, -0.056, 0.028, -0.18, crystalCyanMat, root, 0, 0, 0.36);
+      addBox(0.012, 0.048, 0.18, 0.056, 0.028, -0.18, crystalCyanMat, root, 0, 0, -0.36);
+      // Holographic diamond spirit sight
+      addBox(0.042, 0.038, 0.06, 0, 0.092, -0.04, bodyMat);
+      addBox(0.018, 0.018, 0.014, 0, 0.095, -0.04, accentMat, root, 0, 0, Math.PI / 4);
+      // Angled grip & frost-cyan energy magazine
+      addBox(0.048, 0.125, 0.056, 0, -0.095, 0.05, gripMat, root, 0.26);
+      addBox(0.044, 0.145, 0.062, 0, -0.108, -0.12, bodyMat, root, -0.18);
+      addBox(0.048, 0.11, 0.022, 0, -0.108, -0.12, accentMat, root, -0.18);
+      // Twin pulse barrel rails + crystal muzzle emitter
+      addBox(0.02, 0.024, 0.3, -0.022, 0.016, -0.44, edgeSilverMat);
+      addBox(0.02, 0.024, 0.3, 0.022, 0.016, -0.44, edgeSilverMat);
+      addCyl(0.014, 0.016, 0.32, 8, 0, 0.016, -0.44, accentMat);
+      muzzlePoint.position.set(0, 0.016, -0.62);
+      break;
+    }
+
+    case 'cyan_revolver': {
+      // 《蒼精・ミラージュ》 Rotating cyan spirit prism revolver
+      addBox(0.052, 0.064, 0.24, 0, 0.012, -0.04, bodyMat);
+      addBox(0.044, 0.125, 0.054, 0, -0.072, 0.05, gripMat, root, 0.3);
+      addBox(0.048, 0.024, 0.056, 0, -0.115, 0.068, accentMat, root, 0.3);
+      // Spinning 6-facet cyan prism cylinder
+      const cylSpin = new THREE.Group();
+      cylSpin.position.set(0, 0.026, -0.12);
+      addCyl(0.036, 0.036, 0.088, 6, 0, 0, 0, crystalCyanMat, cylSpin);
+      addCyl(0.04, 0.04, 0.016, 6, 0, 0, -0.032, edgeSilverMat, cylSpin);
+      addCyl(0.04, 0.04, 0.016, 6, 0, 0, 0.032, edgeSilverMat, cylSpin);
+      root.add(cylSpin);
+      spinner = cylSpin;
+      // Twin-rail accelerator barrel + crystal blade shroud
+      addBox(0.024, 0.024, 0.28, 0, 0.048, -0.28, edgeSilverMat);
+      addBox(0.028, 0.024, 0.26, 0, 0.008, -0.27, bodyMat);
+      addBox(0.014, 0.018, 0.27, 0, 0.028, -0.28, accentMat);
+      // Glowing cyan foresight crest
+      addBox(0.012, 0.032, 0.04, 0, 0.068, -0.37, accentMat, root, -0.25);
+      muzzlePoint.position.set(0, 0.028, -0.44);
+      break;
+    }
+
+    case 'cyan_lance': {
+      // 《蒼精・エクリプス》 Arcane floating-prism cyan spirit lance launcher
+      addBox(0.095, 0.095, 0.38, 0, 0.004, -0.06, bodyMat);
+      addBox(0.052, 0.13, 0.06, 0, -0.1, 0.06, gripMat, root, 0.24);
+      addBox(0.058, 0.085, 0.09, 0, -0.08, -0.1, crystalCyanMat);
+      // Dual swept frost-crystal stabilizer wings
+      addBox(0.012, 0.082, 0.26, -0.078, 0.026, -0.22, crystalCyanMat, root, 0.12, 0.2, 0.55);
+      addBox(0.012, 0.082, 0.26, 0.078, 0.026, -0.22, crystalCyanMat, root, 0.12, -0.2, -0.55);
+      // Forward crystalline emitter rails + central spirit lance spire
+      addBox(0.022, 0.022, 0.42, 0, 0.052, -0.34, edgeSilverMat);
+      addBox(0.022, 0.022, 0.38, 0, -0.032, -0.32, edgeSilverMat);
+      addCyl(0.024, 0.006, 0.38, 6, 0, 0.01, -0.42, accentMat);
+      // Rotating cyan gyro halo around lance core
+      const halo = new THREE.Group();
+      halo.position.set(0, 0.01, -0.42);
+      addBox(0.11, 0.012, 0.016, 0, 0.052, 0, accentMat, halo);
+      addBox(0.11, 0.012, 0.016, 0, -0.052, 0, accentMat, halo);
+      addBox(0.012, 0.11, 0.016, 0.052, 0, 0, edgeSilverMat, halo);
+      addBox(0.012, 0.11, 0.016, -0.052, 0, 0, edgeSilverMat, halo);
+      root.add(halo);
+      spinner = halo;
+      muzzlePoint.position.set(0, 0.01, -0.64);
+      break;
+    }
   }
 
   // Muzzle flash sprite-cone at muzzlePoint
@@ -1526,11 +1612,13 @@ export function buildWeaponViewModel(
     crystalVioletMat,
     crystalPinkMat,
     lanternGlassMat,
+    crystalCyanMat,
   ];
   const baseOpacityMap = new Map<THREE.Material, number>([
     [lanternGlassMat, 0.52],
     [crystalVioletMat, 0.78],
     [crystalPinkMat, 0.8],
+    [crystalCyanMat, 0.82],
   ]);
   const setStealthOpacity = (opacity: number) => {
     const isTrans = opacity < 0.99;
@@ -1570,6 +1658,7 @@ export function buildWeaponViewModel(
       crystalVioletMat.dispose();
       crystalPinkMat.dispose();
       lanternGlassMat.dispose();
+      crystalCyanMat.dispose();
       flashMat.dispose();
     },
   };

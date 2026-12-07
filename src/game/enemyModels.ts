@@ -256,8 +256,8 @@ export function buildEnemyRig(
     metalness: 0.94,
   });
   const protoVioletMat = new THREE.MeshStandardMaterial({
-    color: 0xa855f7,
-    emissive: 0xa855f7,
+    color: 0x7b68ee,
+    emissive: 0x7b68ee,
     emissiveIntensity: 1.55,
     roughness: 0.2,
     metalness: 0.5,
@@ -305,12 +305,12 @@ export function buildEnemyRig(
   }
   root.add(protoSpringGroup);
 
-  // Silver & Pink Prototype Sniper Rifle (for Prototype DLXXXVI)
+  // Silver & #7b68ee Prototype Sniper Rifle (for Prototype DLXXXVI)
   const protoDlxxxviGroup = new THREE.Group();
   protoDlxxxviGroup.visible = false;
   const protoPinkMat = new THREE.MeshStandardMaterial({
-    color: 0xf472b6,
-    emissive: 0xf472b6,
+    color: 0x7b68ee,
+    emissive: 0x7b68ee,
     emissiveIntensity: 1.55,
     roughness: 0.2,
     metalness: 0.5,
@@ -374,6 +374,42 @@ export function buildEnemyRig(
   protoKqGroup.add(kqAnchor);
   root.add(protoKqGroup);
 
+  // Cyan Spirits Weapon Group (for cyan_carbine, cyan_revolver, cyan_lance)
+  const cyanSpiritGroup = new THREE.Group();
+  cyanSpiritGroup.visible = false;
+  const cyanHullMat = new THREE.MeshStandardMaterial({
+    color: 0x0c2233,
+    roughness: 0.3,
+    metalness: 0.82,
+  });
+  const cyanCoreMat = new THREE.MeshStandardMaterial({
+    color: 0x67e8f9,
+    emissive: 0x06b6d4,
+    emissiveIntensity: 1.55,
+    roughness: 0.16,
+    metalness: 0.45,
+  });
+  materials.push(cyanHullMat, cyanCoreMat);
+  const cyBodyGeo = new THREE.BoxGeometry(0.16 * scale, 0.18 * scale, 0.68 * scale);
+  const cyCoreGeo = new THREE.BoxGeometry(0.06 * scale, 0.08 * scale, 0.72 * scale);
+  const cyWingGeo = new THREE.BoxGeometry(0.04 * scale, 0.18 * scale, 0.34 * scale);
+  geometries.push(cyBodyGeo, cyCoreGeo, cyWingGeo);
+
+  const cyAnchor = new THREE.Group();
+  cyAnchor.position.set(torsoW * 0.62, torsoY, 0.38 * scale);
+  const cyBody = new THREE.Mesh(cyBodyGeo, cyanHullMat);
+  const cyCore = new THREE.Mesh(cyCoreGeo, cyanCoreMat);
+  cyCore.position.set(0, 0.04 * scale, 0.12 * scale);
+  const cyWingL = new THREE.Mesh(cyWingGeo, cyanCoreMat);
+  cyWingL.position.set(-0.11 * scale, 0.05 * scale, 0.04 * scale);
+  cyWingL.rotation.z = 0.42;
+  const cyWingR = new THREE.Mesh(cyWingGeo, cyanCoreMat);
+  cyWingR.position.set(0.11 * scale, 0.05 * scale, 0.04 * scale);
+  cyWingR.rotation.z = -0.42;
+  cyAnchor.add(cyBody, cyCore, cyWingL, cyWingR);
+  cyanSpiritGroup.add(cyAnchor);
+  root.add(cyanSpiritGroup);
+
   // Glowing chest core accent
   const coreGeo = new THREE.BoxGeometry(torsoW * 0.42, torsoH * 0.28, 0.08);
   geometries.push(coreGeo);
@@ -436,24 +472,21 @@ export function buildEnemyRig(
   visor.position.set(0, 0.02, headR * 0.95 + 0.01);
   headMesh.add(visor);
 
-  // Sniper targeting laser line
-  let telegraphLine: THREE.Line | undefined;
-  if (isSniper) {
-    const lineGeo = new THREE.BufferGeometry().setFromPoints([
-      new THREE.Vector3(0, headY, 0.4),
-      new THREE.Vector3(0, headY, 40),
-    ]);
-    geometries.push(lineGeo);
-    const lineMat = new THREE.LineBasicMaterial({
-      color: 0xd946ef,
-      transparent: true,
-      opacity: 0.75,
-    });
-    materials.push(lineMat);
-    telegraphLine = new THREE.Line(lineGeo, lineMat);
-    telegraphLine.visible = false;
-    root.add(telegraphLine);
-  }
+  // Targeting laser telegraph line (shown during sniper / naginata / prototype_spring windup)
+  const lineGeo = new THREE.BufferGeometry().setFromPoints([
+    new THREE.Vector3(0, headY, 0.4),
+    new THREE.Vector3(0, headY, 44),
+  ]);
+  geometries.push(lineGeo);
+  const lineMat = new THREE.LineBasicMaterial({
+    color: isSniper ? 0xd946ef : 0xa855f7,
+    transparent: true,
+    opacity: 0.8,
+  });
+  materials.push(lineMat);
+  const telegraphLine = new THREE.Line(lineGeo, lineMat);
+  telegraphLine.visible = false;
+  root.add(telegraphLine);
 
   // Frontal Guard Shield arc (shown on guarding remote players in MP)
   const guardArcGeo = new THREE.CylinderGeometry(
@@ -497,10 +530,12 @@ export function buildEnemyRig(
     const isProtoSpring = archetype === 'prototype_spring';
     const isProtoDlxxxvi = archetype === 'prototype_dlxxxvi';
     const isProtoKq = archetype === 'prototype_kq_h4ru';
-    gun.visible = !isProtoSpring && !isProtoDlxxxvi && !isProtoKq;
+    const isCyanSpirit = archetype.startsWith('cyan_');
+    gun.visible = !isProtoSpring && !isProtoDlxxxvi && !isProtoKq && !isCyanSpirit;
     protoSpringGroup.visible = isProtoSpring;
     protoDlxxxviGroup.visible = isProtoDlxxxvi;
     protoKqGroup.visible = isProtoKq;
+    cyanSpiritGroup.visible = isCyanSpirit;
   };
 
   return {

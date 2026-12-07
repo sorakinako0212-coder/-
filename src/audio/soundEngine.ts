@@ -169,6 +169,38 @@ class SoundEngine {
     }
 
     if (
+      archetype === 'cyan_carbine' ||
+      archetype === 'cyan_revolver' ||
+      archetype === 'cyan_lance'
+    ) {
+      const isRev = archetype === 'cyan_revolver';
+      const isLance = archetype === 'cyan_lance';
+      const dur = isRev ? 0.16 : isLance ? 0.12 : 0.065;
+      const osc = ctx.createOscillator();
+      osc.type = isRev ? 'triangle' : isLance ? 'sine' : 'sawtooth';
+      osc.frequency.setValueAtTime(isRev ? 960 : isLance ? 1440 : 1180, t);
+      osc.frequency.exponentialRampToValueAtTime(isRev ? 180 : isLance ? 420 : 340, t + dur);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(isRev ? 0.19 : isLance ? 0.14 : 0.1, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + dur + 0.01);
+
+      const chime = ctx.createOscillator();
+      chime.type = 'sine';
+      chime.frequency.setValueAtTime(isRev ? 1920 : 2160, t);
+      chime.frequency.exponentialRampToValueAtTime(isRev ? 1120 : 1480, t + dur * 0.85);
+      const cg = ctx.createGain();
+      cg.gain.setValueAtTime(isRev ? 0.075 : 0.045, t);
+      cg.gain.exponentialRampToValueAtTime(0.001, t + dur * 0.9);
+      chime.connect(cg).connect(ctx.destination);
+      chime.start(t);
+      chime.stop(t + dur + 0.01);
+      return;
+    }
+
+    if (
       category === 'sniper' ||
       archetype === 'railgun' ||
       archetype === 'railpistol' ||

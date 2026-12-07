@@ -113,13 +113,12 @@ export const HUD: React.FC<HUDProps> = ({
       )}
       {(hud.blindTimer ?? 0) > 0.02 && (() => {
         const isCrimsonBlind = (hud.noJumpTimer ?? 0) > 0.05;
-        const resistScale = hud.sakuraStatusResistActive ? 0.3 : 1.0;
         return (
           <>
             <div
               className="fixed inset-0 z-15 pointer-events-none transition-opacity duration-100"
               style={{
-                opacity: Math.min(1, (hud.blindTimer ?? 0) / 0.65) * resistScale,
+                opacity: Math.min(1, (hud.blindTimer ?? 0) / 0.65),
                 background: isCrimsonBlind
                   ? 'radial-gradient(circle at center, rgba(220, 38, 38, 0.92) 0%, rgba(127, 29, 29, 0.96) 46%, rgba(10, 2, 5, 0.99) 100%)'
                   : 'radial-gradient(circle at center, rgba(167, 243, 208, 0.94) 0%, rgba(16, 185, 129, 0.96) 46%, rgba(4, 47, 36, 0.98) 100%)',
@@ -184,9 +183,10 @@ export const HUD: React.FC<HUDProps> = ({
       {(hud.guardActive ||
         hud.orbitShieldTimer > 0.05 ||
         hud.overdriveTimer > 0.05 ||
-        hud.sakuraStatusResistActive ||
+        hud.sakuraSetEquipped ||
         hud.crowKillSetEquipped ||
         hud.prototypeSetEquipped ||
+        hud.cyanSpiritsEquipped ||
         hud.statusImmune ||
         hud.doubleJumpEnabled ||
         (hud.bloodlustTimer ?? 0) > 0.05 ||
@@ -228,10 +228,16 @@ export const HUD: React.FC<HUDProps> = ({
               幽影奇襲 初撃+45%待機
             </div>
           )}
-          {hud.sakuraStatusResistActive && (
-            <div className="px-2.5 py-0.5 rounded-lg bg-[#1d0914]/92 border border-rose-400/75 text-rose-200 text-[11px] font-mono-num font-bold shadow-md whitespace-nowrap">
-              セット効果：状態異常70%軽減
-            </div>
+          {hud.sakuraSetEquipped && (
+            (hud.sakuraAntiAssistTimer ?? 0) > 0.05 ? (
+              <div className="px-2.5 py-0.5 rounded-lg bg-[#240715]/95 border-2 border-rose-400 text-rose-100 text-[11px] font-mono-num font-bold shadow-[0_0_14px_rgba(244,63,94,0.45)] whitespace-nowrap">
+                桜雷共鳴 · 帯電無効貫通(2s) / 敵エイムアシスト無視 · {(hud.sakuraAntiAssistTimer ?? 0).toFixed(1)}s
+              </div>
+            ) : (
+              <div className="px-2.5 py-0.5 rounded-lg bg-[#1d0914]/92 border border-rose-400/75 text-rose-200 text-[11px] font-mono-num font-semibold shadow-md whitespace-nowrap">
+                桜雷共鳴 · 帯電無効貫通(2s) / リロード後5sアシスト無視待機
+              </div>
+            )
           )}
           {hud.prototypeSetEquipped && (
             <div className="px-2.5 py-0.5 rounded-lg bg-[#240c1d]/94 border border-pink-400/80 text-pink-100 text-[11px] font-mono-num font-bold shadow-[0_0_12px_rgba(244,114,182,0.35)] whitespace-nowrap">
@@ -245,6 +251,15 @@ export const HUD: React.FC<HUDProps> = ({
           ) : hud.crowKillSetEquipped ? (
             <div className="px-2.5 py-0.5 rounded-lg bg-[#0d101b]/90 border border-slate-500/70 text-slate-300 text-[11px] font-mono-num font-semibold shadow-md whitespace-nowrap">
               黒鴉王手 · キル時10s強化待機
+            </div>
+          ) : null}
+          {(hud.cyanSpiritsBuffTimer ?? 0) > 0.05 ? (
+            <div className="px-2.5 py-0.5 rounded-lg bg-[#061c26]/95 border-2 border-cyan-400 text-cyan-100 text-[11px] font-mono-num font-bold shadow-[0_0_14px_rgba(34,211,238,0.45)] whitespace-nowrap">
+              蒼精覚醒 · 速度+25% / 攻撃+20% · {(hud.cyanSpiritsBuffTimer ?? 0).toFixed(1)}s
+            </div>
+          ) : hud.cyanSpiritsEquipped ? (
+            <div className="px-2.5 py-0.5 rounded-lg bg-[#071822]/92 border border-cyan-500/70 text-cyan-200 text-[11px] font-mono-num font-semibold shadow-md whitespace-nowrap">
+              シアン・スピリッツ · 盾+50 / 装填+45% / ダッシュ短縮 (キル覚醒待機)
             </div>
           ) : null}
           {hud.dlxxxviEquipped && (
@@ -359,7 +374,7 @@ export const HUD: React.FC<HUDProps> = ({
               background: isNaginataSniper
                 ? 'radial-gradient(circle at center, transparent 26%, rgba(16, 4, 28, 0.96) 39%)'
                 : activeWeapon.archetype === 'prototype_dlxxxvi'
-                ? 'radial-gradient(circle at center, transparent 26%, rgba(22, 7, 18, 0.96) 39%)'
+                ? 'radial-gradient(circle at center, transparent 26%, rgba(14, 12, 32, 0.96) 39%)'
                 : 'radial-gradient(circle at center, transparent 26%, rgba(4, 7, 14, 0.96) 39%)',
             }}
           >
@@ -368,7 +383,7 @@ export const HUD: React.FC<HUDProps> = ({
                 isNaginataSniper
                   ? 'border-purple-400/60'
                   : activeWeapon.archetype === 'prototype_dlxxxvi'
-                  ? 'border-pink-400/65'
+                  ? 'border-[#7b68ee]/75'
                   : 'border-sky-400/50'
               }`}
             >
@@ -377,7 +392,7 @@ export const HUD: React.FC<HUDProps> = ({
                   isNaginataSniper
                     ? 'bg-purple-400/50'
                     : activeWeapon.archetype === 'prototype_dlxxxvi'
-                    ? 'bg-pink-400/50'
+                    ? 'bg-[#7b68ee]/60'
                     : 'bg-sky-400/45'
                 }`}
               />
@@ -386,7 +401,7 @@ export const HUD: React.FC<HUDProps> = ({
                   isNaginataSniper
                     ? 'bg-purple-400/50'
                     : activeWeapon.archetype === 'prototype_dlxxxvi'
-                    ? 'bg-pink-400/50'
+                    ? 'bg-[#7b68ee]/60'
                     : 'bg-sky-400/45'
                 }`}
               />
@@ -395,7 +410,7 @@ export const HUD: React.FC<HUDProps> = ({
                   isNaginataSniper
                     ? 'border-fuchsia-300'
                     : activeWeapon.archetype === 'prototype_dlxxxvi'
-                    ? 'border-pink-300'
+                    ? 'border-[#7b68ee]'
                     : 'border-amber-400'
                 }`}
               />
@@ -404,7 +419,7 @@ export const HUD: React.FC<HUDProps> = ({
                   isNaginataSniper
                     ? 'text-purple-300/95'
                     : activeWeapon.archetype === 'prototype_dlxxxvi'
-                    ? 'text-pink-200/95'
+                    ? 'text-[#b5a9ff]'
                     : 'text-sky-300/90'
                 }`}
               >
@@ -483,8 +498,8 @@ export const HUD: React.FC<HUDProps> = ({
             className={`text-[11px] font-mono-num font-bold tracking-wider bg-[#090d14]/88 px-2.5 py-0.5 rounded border shadow-lg ${
               activeWeapon.special === 'prototype_spring'
                 ? hud.weaponChargeRatio >= 0.35
-                  ? 'text-fuchsia-200 border-purple-400/80'
-                  : 'text-purple-300 border-purple-500/50'
+                  ? 'text-[#d8d2ff] border-[#7b68ee]'
+                  : 'text-[#b4a7ff] border-[#7b68ee]/60'
                 : activeWeapon.special === 'dual_crow_charge'
                 ? 'text-violet-300 border-violet-500/60'
                 : 'text-sky-300 border-sky-400/50'
@@ -492,8 +507,8 @@ export const HUD: React.FC<HUDProps> = ({
           >
             {activeWeapon.special === 'prototype_spring'
               ? hud.weaponChargeRatio >= 0.35
-                ? '極太3又レーザー持続射出中！'
-                : '追尾紫弾 (長押しで3又レーザー持続射出)'
+                ? '広角3又レーザー持続射出中！'
+                : '追尾弾 (長押しで広角3又レーザー持続射出)'
               : activeWeapon.special === 'dual_crow_charge'
               ? '宵闇チャージ突進'
               : 'チャージ突進'}{' '}
@@ -502,7 +517,7 @@ export const HUD: React.FC<HUDProps> = ({
           <div
             className={`w-36 h-2 bg-slate-800 rounded-full overflow-hidden border shadow-md ${
               activeWeapon.special === 'prototype_spring'
-                ? 'border-purple-400/70'
+                ? 'border-[#7b68ee]/80'
                 : activeWeapon.special === 'dual_crow_charge'
                 ? 'border-violet-400/60'
                 : 'border-sky-400/60'
@@ -511,7 +526,7 @@ export const HUD: React.FC<HUDProps> = ({
             <div
               className={`h-full transition-[width] duration-75 ${
                 activeWeapon.special === 'prototype_spring'
-                  ? 'bg-gradient-to-r from-purple-500 via-fuchsia-400 to-white'
+                  ? 'bg-gradient-to-r from-[#5b47d6] via-[#7b68ee] to-white'
                   : activeWeapon.special === 'dual_crow_charge'
                   ? 'bg-gradient-to-r from-violet-500 to-fuchsia-400'
                   : 'bg-gradient-to-r from-sky-400 to-amber-400'

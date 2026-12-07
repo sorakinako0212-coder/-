@@ -330,6 +330,37 @@ export const WEAPONS: WeaponDef[] = [
     traitLabel: '二丁拳銃・超連射・強力エイムアシスト・敵攻撃力33%低下',
     description: '漆黒の双刃をモチーフに設計された二丁拳銃。左右交互の高速連射と強力なエイムアシスト、堅実な火力を備え、命中した敵の攻撃力を5秒間33％減少させる。',
   },
+  {
+    id: 'cyan_spirit_carbine',
+    slot: 1,
+    category: 'auto',
+    name: 'Cyan Spirits: Tempest',
+    jpName: '《蒼精・テンペスト》',
+    rank: 5,
+    archetype: 'cyan_carbine',
+    fireMode: 'auto',
+    delivery: 'hitscan',
+    special: 'cyan_frost',
+    damage: 56,
+    headshotMult: 1.6,
+    fireRate: 15.0,
+    magSize: 48,
+    reloadTime: 1.25,
+    spread: 0.006,
+    recoilKick: 0.009,
+    pellets: 1,
+    projectileSpeed: 0,
+    gravityScale: 0,
+    explosionRadius: 0,
+    range: 145,
+    zoomFov: 52,
+    moveSpeedMult: 1.12,
+    primaryColor: '#0c2233',
+    accentColor: '#22d3ee',
+    traitLabel: 'シアン共鳴 · 高レート連射・命中時シールド回復(+2)＆凍結スロウ',
+    description:
+      '蒼き精霊結晶を内蔵したシアン系統の高レートパルスカービン。滑らかな精密連射と機動力を両立し、命中時に自身のシールドを+2吸収しつつ敵に凍結スロウを付与する。',
+  },
 
   // =========================================================
   // 枠2: 単射系武器 (semi)
@@ -573,6 +604,37 @@ export const WEAPONS: WeaponDef[] = [
     accentColor: '#e11d48',
     traitLabel: '刀型レーザー・鈍足＆出血・エイムアシスト付',
     description: '紅蓮の刀身を宿した黒漆の刀型レーザーライフル。強めのエイムアシスト補正が働き、命中した敵に鈍足と出血による継続ダメージを付与する。',
+  },
+  {
+    id: 'cyan_spirit_revolver',
+    slot: 2,
+    category: 'semi',
+    name: 'Cyan Spirits: Mirage',
+    jpName: '《蒼精・ミラージュ》',
+    rank: 5,
+    archetype: 'cyan_revolver',
+    fireMode: 'semi',
+    delivery: 'hitscan',
+    special: 'cyan_echo',
+    damage: 295,
+    headshotMult: 1.7,
+    fireRate: 3.5,
+    magSize: 8,
+    reloadTime: 1.1,
+    spread: 0.0015,
+    recoilKick: 0.038,
+    pellets: 1,
+    projectileSpeed: 0,
+    gravityScale: 0,
+    explosionRadius: 0,
+    range: 180,
+    zoomFov: 44,
+    moveSpeedMult: 1.16,
+    primaryColor: '#0a1f2e',
+    accentColor: '#06b6d4',
+    traitLabel: 'シアン回転銃 · 強エイムアシスト＋敵貫通＆精霊連鎖アーク',
+    description:
+      '回転するシアン精霊プリズムシリンダーを備えた高出力単射リボルバー。強めのエイムアシスト補正と最大2体までの敵貫通に加え、命中した敵の周囲へ蒼精の連鎖アークが跳躍し鈍足を付与する。',
   },
 
   // =========================================================
@@ -845,10 +907,10 @@ export const WEAPONS: WeaponDef[] = [
     zoomFov: 64,
     moveSpeedMult: 1.28,
     primaryColor: '#e2e8f0',
-    accentColor: '#f472b6',
-    traitLabel: '銀桃刀 · 4発限定 空中/壁/敵グラップラー',
+    accentColor: '#7b68ee',
+    traitLabel: '銀蒼紫刀 · 4発限定 空中/壁/敵グラップラー',
     description:
-      '白銀とピンクを基調としたプロトタイプ系グラップラー刀（装弾4発）。刀の先端からエネルギー弾を放ち、壁や敵に命中するとその地点へ高速移動・突撃し、空中に撃った場合も射程限界(48m)へ到達するとその地点へ高速移動する。',
+      '白銀と蒼紫(#7b68ee)を基調としたプロトタイプ系グラップラー刀（装弾4発）。刀の先端からエネルギー弾を放ち、壁や敵に命中するとその地点へ高速移動・突撃し、空中に撃った場合も射程限界(48m)へ到達するとその地点へ高速移動する。',
   },
 
   // =========================================================
@@ -1090,10 +1152,10 @@ export const WEAPONS: WeaponDef[] = [
     zoomFov: 52,
     moveSpeedMult: 1.6,
     primaryColor: '#e2e8f0',
-    accentColor: '#a855f7',
-    traitLabel: '両腕ブレード兵装 · 超長射程高火力3又レーザー / 追尾紫弾8発 · 命中HP&盾回復 · 装填中完全透明化',
+    accentColor: '#7b68ee',
+    traitLabel: '両腕ブレード兵装 · 直線＋左右広角3又レーザー / 追尾弾8発 · 命中HP&盾回復 · 装填中完全透明化',
     description:
-      '両腕に装着される白銀と金枠・紫晶ブレード射撃部を備えた重装兵装。長押しチャージで超長射程かつ高火力の極太3又レーザーを持続照射し続け、短押しで追尾紫弾を8発同時射出する。命中時に自身のHPとシールドを回復して33%の確率で相手の視点感度を大きく低下させ、リロード中は敵から一切見えない完全透明化状態になる。',
+      '両腕に装着される白銀と金枠・#7b68ee結晶ブレード射撃部を備えた重装兵装。長押しチャージでクロスヘア方向の直線レーザー＋左右広角2本の超長射程3又レーザーを持続照射し、短押しで追尾弾を8発同時射出する。命中時に自身のHPとシールドを回復して33%の確率で相手の視点感度を大きく低下させ、リロード中は敵から一切見えない完全透明化状態になる。',
   },
 
   // =========================================================
@@ -1399,6 +1461,37 @@ export const WEAPONS: WeaponDef[] = [
     traitLabel: '刀型散弾銃・失明＆ジャンプ無効・エイムアシスト付',
     description: '逆刃の赫刀と中折れ式散弾機構を融合した刀型ショットガン。エイムアシスト補正を受け、18粒の散弾が命中した敵の視界を奪いジャンプを封じる。',
   },
+  {
+    id: 'cyan_spirit_lance',
+    slot: 5,
+    category: 'special',
+    name: 'Cyan Spirits: Eclipse',
+    jpName: '《蒼精・エクリプス》',
+    rank: 5,
+    archetype: 'cyan_lance',
+    fireMode: 'auto',
+    delivery: 'beam',
+    special: 'cyan_nova',
+    damage: 132,
+    headshotMult: 1.5,
+    fireRate: 6.4,
+    magSize: 30,
+    reloadTime: 1.35,
+    spread: 0.002,
+    recoilKick: 0.014,
+    pellets: 1,
+    projectileSpeed: 0,
+    gravityScale: 0,
+    explosionRadius: 5.5,
+    range: 145,
+    zoomFov: 52,
+    moveSpeedMult: 1.14,
+    primaryColor: '#082032',
+    accentColor: '#67e8f9',
+    traitLabel: 'シアンプリズム砲 · 高速レーザー＋着弾5.5m凍結衝撃波',
+    description:
+      '浮遊する精霊プリズム環から極低温の氷蒼レーザーを放つ特殊兵器。着弾点に半径5.5mの蒼精衝撃波を発生させ、周囲の敵をまとめて吹き飛ばしつつ凍結スロウを与える。',
+  },
 
   // =========================================================
   // 枠6: スナイパー枠 (sniper)
@@ -1669,10 +1762,10 @@ export const WEAPONS: WeaponDef[] = [
     zoomFov: 18,
     moveSpeedMult: 1.2,
     primaryColor: '#e2e8f0',
-    accentColor: '#f472b6',
-    traitLabel: '銀桃狙撃銃 · 強エイムアシスト · 命中敵を鈍足化 · 装備中撃破時に得点無効＆3秒後その場復活＋3秒無敵(CT44s)',
+    accentColor: '#7b68ee',
+    traitLabel: '銀蒼紫狙撃銃 · 強エイムアシスト · 命中敵を鈍足化 · 装備中撃破時に得点無効＆3秒後その場復活＋3秒無敵(CT44s)',
     description:
-      '白銀と鮮やかなピンクを基調としたプロトタイプ系スナイパーライフル。チェックメイト級の強力なエイムアシストを備え、命中した敵の移動速度を大きく低下させる。さらにこの武器を装備中に敵へ倒された際、相手にポイントを与えず3秒後にその場で復活し、復活後3秒間の無敵時間を獲得する（クールタイム44秒）。',
+      '白銀と鮮やかな蒼紫(#7b68ee)を基調としたプロトタイプ系スナイパーライフル。チェックメイト級の強力なエイムアシストを備え、命中した敵の移動速度を大きく低下させる。さらにこの武器を装備中に敵へ倒された際、相手にポイントを与えず3秒後にその場で復活し、復活後3秒間の無敵時間を獲得する（クールタイム44秒）。',
   },
 ];
 
@@ -1697,6 +1790,7 @@ export interface WeaponSetBonusState {
   sakuraResist: boolean;
   crowMomentum: boolean;
   prototypeResonance: boolean;
+  cyanSpirits: boolean;
 }
 
 export const SAKURA_RESIST_SET_IDS = [
@@ -1717,6 +1811,12 @@ export const PROTOTYPE_SERIES_SET_IDS = [
   'prototype_dlxxxvi',
 ] as const;
 
+export const CYAN_SPIRITS_SET_IDS = [
+  'cyan_spirit_carbine',
+  'cyan_spirit_revolver',
+  'cyan_spirit_lance',
+] as const;
+
 export function computeWeaponSetBonuses(
   weaponIds: Iterable<string>,
 ): WeaponSetBonusState {
@@ -1725,5 +1825,6 @@ export function computeWeaponSetBonuses(
     sakuraResist: SAKURA_RESIST_SET_IDS.every((id) => owned.has(id)),
     crowMomentum: CROW_MOMENTUM_SET_IDS.every((id) => owned.has(id)),
     prototypeResonance: PROTOTYPE_SERIES_SET_IDS.every((id) => owned.has(id)),
+    cyanSpirits: CYAN_SPIRITS_SET_IDS.every((id) => owned.has(id)),
   };
 }

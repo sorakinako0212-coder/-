@@ -42,7 +42,10 @@ export type WeaponSpecialEffect =
   | 'prototype_dlxxxvi'
   | 'prototype_kq_h4ru'
   | 'slow_bleed'
-  | 'blind_nojump';
+  | 'blind_nojump'
+  | 'cyan_frost'
+  | 'cyan_echo'
+  | 'cyan_nova';
 
 export type WeaponArchetype =
   | 'smg'
@@ -92,7 +95,10 @@ export type WeaponArchetype =
   | 'prototype_dlxxxvi'
   | 'prototype_kq_h4ru'
   | 'kurozakura_saisei'
-  | 'kakuzakura_hakai';
+  | 'kakuzakura_hakai'
+  | 'cyan_carbine'
+  | 'cyan_revolver'
+  | 'cyan_lance';
 
 export interface WeaponDef {
   id: string;
@@ -383,7 +389,8 @@ export interface HudSnapshot {
   slowTimer?: number;
   bleedTimer?: number;
   noJumpTimer?: number;
-  sakuraStatusResistActive?: boolean;
+  sakuraSetEquipped?: boolean;
+  sakuraAntiAssistTimer?: number;
   crowKillSetEquipped?: boolean;
   crowKillBuffTimer?: number;
   dlxxxviEquipped?: boolean;
@@ -391,6 +398,8 @@ export interface HudSnapshot {
   dlxxxviRevivePending?: boolean;
   softBlindTimer?: number;
   prototypeSetEquipped?: boolean;
+  cyanSpiritsEquipped?: boolean;
+  cyanSpiritsBuffTimer?: number;
   statusImmune?: boolean;
   doubleJumpEnabled?: boolean;
   bloodlustTimer?: number;
