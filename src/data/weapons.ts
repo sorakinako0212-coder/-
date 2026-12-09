@@ -1,4 +1,11 @@
-import type { LoadoutMap, SlotMetadata, WeaponDef, WeaponRank, WeaponSlotId } from '../types/game.ts';
+import type {
+  LoadoutMap,
+  SlotMetadata,
+  WeaponAcquisitionInfo,
+  WeaponDef,
+  WeaponRank,
+  WeaponSlotId,
+} from '../types/game.ts';
 
 export const RANK_STYLES: Record<
   WeaponRank,
@@ -191,9 +198,9 @@ export const WEAPONS: WeaponDef[] = [
     fireMode: 'auto',
     delivery: 'hitscan',
     special: 'knockback',
-    damage: 37,
+    damage: 57,
     headshotMult: 1.5,
-    fireRate: 9.5,
+    fireRate: 12.5,
     magSize: 75,
     reloadTime: 2.1,
     spread: 0.022,
@@ -221,8 +228,8 @@ export const WEAPONS: WeaponDef[] = [
     fireMode: 'auto',
     delivery: 'hitscan',
     special: 'knockback',
-    damage: 42,
-    headshotMult: 2.0,
+    damage: 72,
+    headshotMult: 5.0,
     fireRate: 18.0,
     magSize: 300,
     reloadTime: 2.3,
@@ -251,7 +258,7 @@ export const WEAPONS: WeaponDef[] = [
     fireMode: 'auto',
     delivery: 'hitscan',
     special: 'pierce',
-    damage: 71,
+    damage: 88,
     headshotMult: 1.5,
     fireRate: 24.0,
     magSize: 80,
@@ -281,7 +288,7 @@ export const WEAPONS: WeaponDef[] = [
     fireMode: 'auto',
     delivery: 'beam',
     special: 'burn',
-    damage: 46,
+    damage: 66,
     headshotMult: 1.5,
     fireRate: 36.0,
     magSize: 100,
@@ -311,10 +318,10 @@ export const WEAPONS: WeaponDef[] = [
     fireMode: 'auto',
     delivery: 'hitscan',
     special: 'atk_weaken_33',
-    damage: 142,
+    damage: 222,
     headshotMult: 1.5,
     fireRate: 14.0,
-    magSize: 16,
+    magSize: 24,
     reloadTime: 1.0,
     spread: 0.008,
     recoilKick: 0.011,
@@ -322,9 +329,9 @@ export const WEAPONS: WeaponDef[] = [
     projectileSpeed: 0,
     gravityScale: 0,
     explosionRadius: 0,
-    range: 115,
+    range: 185,
     zoomFov: 56,
-    moveSpeedMult: 1.02,
+    moveSpeedMult: 1.42,
     primaryColor: '#09090d',
     accentColor: '#a855f7',
     traitLabel: '二丁拳銃・超連射・強力エイムアシスト・敵攻撃力33%低下',
@@ -372,7 +379,7 @@ export const WEAPONS: WeaponDef[] = [
     fireMode: 'auto',
     delivery: 'hitscan',
     special: 'deadly_access',
-    damage: 11,
+    damage: 61,
     headshotMult: 1.5,
     fireRate: 3.6,
     magSize: 8,
@@ -617,7 +624,7 @@ export const WEAPONS: WeaponDef[] = [
     fireMode: 'semi',
     delivery: 'beam',
     special: 'slow_bleed',
-    damage: 285,
+    damage: 385,
     headshotMult: 1.6,
     fireRate: 1.8,
     magSize: 12,
@@ -833,8 +840,8 @@ export const WEAPONS: WeaponDef[] = [
     fireMode: 'melee',
     delivery: 'melee',
     special: 'dual_crow_charge',
-    damage: 355,
-    headshotMult: 1.5,
+    damage: 455,
+    headshotMult: 2.0,
     fireRate: 4.5,
     magSize: 12,
     reloadTime: 2.5,
@@ -843,10 +850,10 @@ export const WEAPONS: WeaponDef[] = [
     pellets: 1,
     projectileSpeed: 0,
     gravityScale: 0,
-    explosionRadius: 5.5,
+    explosionRadius: 8.5,
     range: 5.4,
     zoomFov: 72,
-    moveSpeedMult: 0.5,
+    moveSpeedMult: 1.2,
     primaryColor: '#050507',
     accentColor: '#8b5cf6',
     traitLabel: '360°双刃斬撃・長押しで長距離高速突進',
@@ -988,7 +995,7 @@ export const WEAPONS: WeaponDef[] = [
     fireMode: 'auto',
     delivery: 'projectile',
     special: 'burn',
-    damage: 94,
+    damage: 104,
     headshotMult: 1.5,
     fireRate: 19.0,
     magSize: 60,
@@ -1018,7 +1025,7 @@ export const WEAPONS: WeaponDef[] = [
     fireMode: 'semi',
     delivery: 'projectile',
     special: 'knockback',
-    damage: 300,
+    damage: 450,
     headshotMult: 1.5,
     fireRate: 2.00,
     magSize: 4,
@@ -1048,7 +1055,7 @@ export const WEAPONS: WeaponDef[] = [
     fireMode: 'semi',
     delivery: 'projectile',
     special: 'burn',
-    damage: 250,
+    damage: 450,
     headshotMult: 1.5,
     fireRate: 0.85,
     magSize: 3,
@@ -1108,7 +1115,7 @@ export const WEAPONS: WeaponDef[] = [
     fireMode: 'semi',
     delivery: 'projectile',
     special: 'burn',
-    damage: 230,
+    damage: 430,
     headshotMult: 1.5,
     fireRate: 1.78,
     magSize: 2,
@@ -1168,18 +1175,18 @@ export const WEAPONS: WeaponDef[] = [
     fireMode: 'semi',
     delivery: 'projectile',
     special: 'prototype_spring',
-    damage: 88,
+    damage: 78,
     headshotMult: 1.5,
     fireRate: 3.45,
     magSize: 25,
     reloadTime: 4.00,
     spread: 0.028,
     recoilKick: 0.06,
-    pellets: 9,
-    projectileSpeed: 20,
+    pellets: 8,
+    projectileSpeed: 13,
     gravityScale: 0,
     explosionRadius: 12,
-    range: 450,
+    range: 350,
     zoomFov: 52,
     moveSpeedMult: 1.6,
     primaryColor: '#e2e8f0',
@@ -1293,7 +1300,7 @@ export const WEAPONS: WeaponDef[] = [
     fireMode: 'semi',
     delivery: 'projectile',
     special: 'vortex',
-    damage: 260,
+    damage: 360,
     headshotMult: 1.5,
     fireRate: 3.9,
     magSize: 7,
@@ -1323,7 +1330,7 @@ export const WEAPONS: WeaponDef[] = [
     fireMode: 'semi',
     delivery: 'projectile',
     special: 'vortex',
-    damage: 195,
+    damage: 395,
     headshotMult: 1.5,
     fireRate: 4.35,
     magSize: 5,
@@ -1353,7 +1360,7 @@ export const WEAPONS: WeaponDef[] = [
     fireMode: 'semi',
     delivery: 'projectile',
     special: 'charge_dash',
-    damage: 350,
+    damage: 650,
     headshotMult: 1.5,
     fireRate: 3.65,
     magSize: 10,
@@ -1383,7 +1390,7 @@ export const WEAPONS: WeaponDef[] = [
     fireMode: 'auto',
     delivery: 'beam',
     special: 'stun',
-    damage: 92,
+    damage: 172,
     headshotMult: 1.5,
     fireRate: 2.5,
     magSize: 35,
@@ -1534,9 +1541,9 @@ export const WEAPONS: WeaponDef[] = [
     fireMode: 'semi',
     delivery: 'projectile',
     special: 'lethal_drone',
-    damage: 74,
+    damage: 294,
     headshotMult: 1.5,
-    fireRate: 1.45,
+    fireRate: 2.0,
     magSize: 4,
     reloadTime: 2.2,
     spread: 0.08,
@@ -1544,8 +1551,8 @@ export const WEAPONS: WeaponDef[] = [
     pellets: 2,
     projectileSpeed: 29,
     gravityScale: 0,
-    explosionRadius: 3.2,
-    range: 95,
+    explosionRadius: 9.2,
+    range: 205,
     zoomFov: 58,
     moveSpeedMult: 1.05,
     primaryColor: '#0a1936',
@@ -1749,10 +1756,10 @@ export const WEAPONS: WeaponDef[] = [
     fireMode: 'auto',
     delivery: 'hitscan',
     special: 'checkmate',
-    damage: 395,
-    headshotMult: 1.5,
-    fireRate: 3.5,
-    magSize: 10,
+    damage: 595,
+    headshotMult: 1.9,
+    fireRate: 5.0,
+    magSize: 12,
     reloadTime: 4.55,
     spread: 0.0004,
     recoilKick: 0.022,
@@ -1760,9 +1767,9 @@ export const WEAPONS: WeaponDef[] = [
     projectileSpeed: 0,
     gravityScale: 0,
     explosionRadius: 0,
-    range: 300,
+    range: 400,
     zoomFov: 24,
-    moveSpeedMult: 1.2,
+    moveSpeedMult: 1.5,
     primaryColor: '#09090b',
     accentColor: '#cbd5e1',
     traitLabel: '爆速連射・強エイムアシスト・命中時30%即装填',
@@ -1790,9 +1797,9 @@ export const WEAPONS: WeaponDef[] = [
     projectileSpeed: 0,
     gravityScale: 0,
     explosionRadius: 0,
-    range: 310,
+    range: 999,
     zoomFov: 19,
-    moveSpeedMult: 0.99,
+    moveSpeedMult: 1.1,
     primaryColor: '#1e1b2e',
     accentColor: '#38bdf8',
     traitLabel: '高レート高火力万能狙撃銃・命中敵の視点感度を大幅ダウン',
@@ -1811,18 +1818,18 @@ export const WEAPONS: WeaponDef[] = [
     special: 'prototype_dlxxxvi',
     damage: 586,
     headshotMult: 1.5,
-    fireRate: 3.65,
-    magSize: 8,
-    reloadTime: 1.75,
+    fireRate: 2.5,
+    magSize: 5,
+    reloadTime: 2.75,
     spread: 0.0001,
     recoilKick: 0.055,
     pellets: 1,
     projectileSpeed: 0,
     gravityScale: 0,
     explosionRadius: 0,
-    range: 410,
+    range: 290,
     zoomFov: 18,
-    moveSpeedMult: 1.2,
+    moveSpeedMult: 0.6,
     primaryColor: '#e2e8f0',
     accentColor: '#7b68ee',
     traitLabel: '銀蒼紫狙撃銃 · 強エイムアシスト · 命中敵を鈍足化 · 装備中撃破時に得点無効＆3秒後その場復活＋3秒無敵(CT44s)',
@@ -1840,20 +1847,20 @@ export const WEAPONS: WeaponDef[] = [
     fireMode: 'semi',
     delivery: 'hitscan',
     special: 'fatal_disaster',
-    damage: 480,
+    damage: 180,
     headshotMult: 1.5,
     fireRate: 3.8,
-    magSize: 7,
+    magSize: 10,
     reloadTime: 1.65,
     spread: 0.0002,
     recoilKick: 0.048,
-    pellets: 1,
+    pellets: 3,
     projectileSpeed: 0,
     gravityScale: 0,
     explosionRadius: 0,
-    range: 280,
+    range: 390,
     zoomFov: 20,
-    moveSpeedMult: 1.0,
+    moveSpeedMult: 1.5,
     primaryColor: '#0a1936',
     accentColor: '#2563eb',
     traitLabel: '高レート高火力狙撃 · 命中敵へ時限爆弾付与＆任意爆破[X]',
@@ -1866,13 +1873,170 @@ export const WEAPON_BY_ID: Record<string, WeaponDef> = Object.fromEntries(
   WEAPONS.map((w) => [w.id, w]),
 );
 
+export const STARTER_WEAPON_IDS = [
+  'kestrel_smg',
+  'service_9',
+  'tactical_knife',
+  'thumper_gl',
+  'ricochet_disc',
+  'scout_dmr',
+] as const;
+
+export const STARTER_WEAPON_SET = new Set<string>(STARTER_WEAPON_IDS);
+
+export const INITIAL_FREE_WEAPON_UNLOCKS = 3;
+export const WEAPON_CHEST_STEEL_COST = 45;
+
+export const PURCHASE_WEAPON_PRICES: Record<string, { steelCost: number; diamondCost: number }> = {
+  // Slot 1
+  valkyrie_ar: { steelCost: 35, diamondCost: 11 },
+  deadly_access: { steelCost: 35, diamondCost: 11 },
+  hyperion_lmg: { steelCost: 60, diamondCost: 18 },
+  // Slot 2
+  cobalt_magnum: { steelCost: 20, diamondCost: 6 },
+  maverick_shotgun: { steelCost: 35, diamondCost: 11 },
+  wall_phantom_shotgun: { steelCost: 60, diamondCost: 18 },
+  // Slot 3
+  shock_baton: { steelCost: 20, diamondCost: 6 },
+  crimson_katana: { steelCost: 60, diamondCost: 18 },
+  // Slot 4
+  inferno_flamer: { steelCost: 35, diamondCost: 11 },
+  hydra_rpg: { steelCost: 60, diamondCost: 18 },
+  // Slot 5
+  tesla_emitter: { steelCost: 35, diamondCost: 11 },
+  cryo_stasis: { steelCost: 60, diamondCost: 18 },
+  lethal_drone_system: { steelCost: 60, diamondCost: 18 },
+  // Slot 6
+  longbow_bolt: { steelCost: 35, diamondCost: 11 },
+  fatal_disaster: { steelCost: 35, diamondCost: 11 },
+  phantom_piercer: { steelCost: 60, diamondCost: 18 },
+};
+
+export function getWeaponAcquisition(weaponId: string): WeaponAcquisitionInfo {
+  if (STARTER_WEAPON_SET.has(weaponId)) {
+    return { method: 'starter', steelCost: 0, diamondCost: 0 };
+  }
+  const price = PURCHASE_WEAPON_PRICES[weaponId];
+  if (price) {
+    return {
+      method: 'purchase',
+      steelCost: price.steelCost,
+      diamondCost: price.diamondCost,
+    };
+  }
+  return { method: 'chest', steelCost: 0, diamondCost: 0 };
+}
+
+export const CHEST_WEAPONS: WeaponDef[] = WEAPONS.filter(
+  (w) => getWeaponAcquisition(w.id).method === 'chest',
+);
+
+export const DIAMOND_CHEST_DIAMOND_COST = 25;
+export const WEAPON_COUPON_EXCHANGE_COST = 100;
+
+/**
+ * Ultra-strong ("めっちゃ強い武器") apex ☆5 weapons excluded from 100-coupon direct exchange.
+ */
+export const APEX_CHEST_WEAPON_IDS = new Set<string>([
+  'mini_railgun',
+  'continuum_laser_gun',
+  'crow_nightmare',
+  'cyan_spirit_carbine',
+  'kurozakura_saisei',
+  'cyan_spirit_revolver',
+  'kuroikazuchi_katana',
+  'yoiyami_karasu',
+  'inori_seimu',
+  'yumeyo_naginata',
+  'prototype_kq_h4ru',
+  'inori_senga',
+  'prototype_spring',
+  'inori_kouka',
+  'sloth_creature_gun',
+  'kakuzakura_hakai',
+  'cyan_spirit_lance',
+  'meteor_laser_sniper',
+  'checkmate_sniper',
+  'anima_ghostwriter',
+  'prototype_dlxxxvi',
+]);
+
+export const APEX_CHEST_WEAPONS: WeaponDef[] = CHEST_WEAPONS.filter((w) =>
+  APEX_CHEST_WEAPON_IDS.has(w.id),
+);
+
+export const COUPON_EXCHANGE_WEAPONS: WeaponDef[] = CHEST_WEAPONS.filter(
+  (w) => !APEX_CHEST_WEAPON_IDS.has(w.id),
+);
+
+export function isCouponExchangeEligible(weaponId: string): boolean {
+  const w = WEAPON_BY_ID[weaponId];
+  if (!w) return false;
+  return (
+    getWeaponAcquisition(weaponId).method === 'chest' &&
+    !APEX_CHEST_WEAPON_IDS.has(weaponId)
+  );
+}
+
+export const TRADER_ROTATION_MS = 3 * 24 * 60 * 60 * 1000;
+export const TRADER_REROLL_DIAMOND_COST = 10;
+export const MAX_TRADER_REROLLS = 3;
+
+export function getTraderPeriodIndex(nowMs = Date.now()): number {
+  return Math.floor(nowMs / TRADER_ROTATION_MS);
+}
+
+export function getTraderDiamondPrice(weapon: WeaponDef): number {
+  if (weapon.rank <= 2) return 8;
+  if (weapon.rank === 3) return 14;
+  if (weapon.rank === 4) return 24;
+  return APEX_CHEST_WEAPON_IDS.has(weapon.id) ? 68 : 42;
+}
+
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export function rollTraderLineup(
+  periodIndex: number,
+  salt: number,
+  ownedWeaponIds?: Iterable<string>,
+  excludeWeaponIds?: Iterable<string>,
+): string[] {
+  const owned = new Set(ownedWeaponIds ?? []);
+  const excluded = new Set(excludeWeaponIds ?? []);
+  const nonStarter = WEAPONS.filter((w) => !STARTER_WEAPON_SET.has(w.id));
+
+  const primaryPool = nonStarter.filter((w) => !owned.has(w.id) && !excluded.has(w.id));
+  const secondaryPool = nonStarter.filter((w) => !excluded.has(w.id));
+  const pool =
+    primaryPool.length >= 3
+      ? [...primaryPool]
+      : secondaryPool.length >= 3
+      ? [...secondaryPool]
+      : [...nonStarter];
+
+  const rng = mulberry32(periodIndex * 1009 + salt * 7919 + 4242);
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  return pool.slice(0, 3).map((w) => w.id);
+}
+
 export const DEFAULT_LOADOUT: LoadoutMap = {
-  1: 'valkyrie_ar',
-  2: 'cobalt_magnum',
-  3: 'crimson_katana',
-  4: 'hydra_rpg',
-  5: 'tesla_emitter',
-  6: 'longbow_bolt',
+  1: 'kestrel_smg',
+  2: 'service_9',
+  3: 'tactical_knife',
+  4: 'thumper_gl',
+  5: 'ricochet_disc',
+  6: 'scout_dmr',
 };
 
 export function getWeaponsBySlot(slot: WeaponSlotId): WeaponDef[] {

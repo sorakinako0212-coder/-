@@ -7,9 +7,11 @@ import {
   ShoppingBag,
   Sliders,
   SlidersHorizontal,
+  Ticket,
   Users,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import { ARENA_STAGES } from '../data/arenaLayout';
 import { ArenaStageId, GameMode, PlayerCurrency } from '../types/game';
@@ -18,6 +20,8 @@ interface TitleScreenProps {
   gameMode: GameMode;
   stageId: ArenaStageId;
   currency: PlayerCurrency;
+  apologyWeapons: string[] | null;
+  onDismissApology: () => void;
   onSelectGameMode: (mode: GameMode) => void;
   onSelectStage: (stageId: ArenaStageId) => void;
   onStart: () => void;
@@ -39,6 +43,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   gameMode,
   stageId,
   currency,
+  apologyWeapons,
+  onDismissApology,
   onSelectGameMode,
   onSelectStage,
   onStart,
@@ -75,6 +81,11 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             <span className="flex items-center gap-1 text-amber-300 font-bold">
               <Anvil className="w-3.5 h-3.5 text-amber-400" />
               <span>{currency.steel.toLocaleString()}</span>
+            </span>
+            <span className="text-slate-700">|</span>
+            <span className="flex items-center gap-1 text-emerald-300 font-bold" title="ウェポンクーポン">
+              <Ticket className="w-3.5 h-3.5 text-emerald-400" />
+              <span>{currency.coupons.toLocaleString()}</span>
             </span>
           </button>
           <button
@@ -158,6 +169,27 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         <p className="text-slate-200/90 text-xs sm:text-sm md:text-base leading-relaxed mb-4 max-w-lg drop-shadow [@media(max-height:520px)]:hidden">
           連射・単射・接近・重装・特殊・スナイパーの計6枠と24種の武器で戦う一人称シューター。AIボットも多彩な武器を持ち替えて交戦する5v5チーム戦・10人デスマッチを搭載。
         </p>
+
+        {apologyWeapons && apologyWeapons.length > 0 && (
+          <div className="mb-4 max-w-xl p-3.5 rounded-lg bg-[#0f172a]/95 border border-cyan-400/60 flex items-start justify-between gap-3 pointer-events-auto">
+            <div className="space-y-1 text-xs">
+              <div className="font-bold text-cyan-300">
+                武器システム調整のお詫び配布（ダイヤ 250個・クーポン 250枚）
+              </div>
+              <p className="text-slate-200 leading-relaxed">
+                アップデート前にチェスト対象武器（{apologyWeapons.join('・')}）を装備されていたため、お詫びとしてウェポンクーポン250枚とダイヤ250個を付与しました。
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onDismissApology}
+              className="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors cursor-pointer shrink-0"
+              aria-label="お詫び通知を閉じる"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
 
         {/* Direct Game Mode Selector */}
         <div className="grid grid-cols-3 gap-2 max-w-xl mb-2.5 [@media(max-height:520px)]:mb-1.5 pointer-events-auto">

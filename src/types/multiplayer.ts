@@ -67,11 +67,11 @@ export interface MpNetActorState {
   orbitShield: boolean;
   guarding?: boolean;
   electrified?: boolean;
-  crowBuffTimer?: number;
   cyanSpiritsBuffTimer?: number;
   fatalDamageCutTimer?: number;
   fatalBombCount?: number;
   antiAimAssist?: boolean;
+  crowAssistReduce?: boolean;
   weaponId: string;
   archetype: EnemyArchetype;
   armorLoadout: ArmorLoadoutMap;

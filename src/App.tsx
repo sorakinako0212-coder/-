@@ -1,5 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { DEFAULT_LOADOUT, WEAPON_BY_ID } from './data/weapons';
+import {
+  APEX_CHEST_WEAPONS,
+  APEX_CHEST_WEAPON_IDS,
+  CHEST_WEAPONS,
+  DEFAULT_LOADOUT,
+  DIAMOND_CHEST_DIAMOND_COST,
+  INITIAL_FREE_WEAPON_UNLOCKS,
+  MAX_TRADER_REROLLS,
+  STARTER_WEAPON_IDS,
+  TRADER_REROLL_DIAMOND_COST,
+  WEAPON_BY_ID,
+  WEAPON_CHEST_STEEL_COST,
+  WEAPON_COUPON_EXCHANGE_COST,
+  getTraderDiamondPrice,
+  getTraderPeriodIndex,
+  getWeaponAcquisition,
+  isCouponExchangeEligible,
+  rollTraderLineup,
+} from './data/weapons';
 import { ARMOR_BY_ID } from './data/armors';
 import { GADGET_BY_ID } from './data/gadgets';
 import { isStageId } from './data/arenaLayout';
@@ -22,7 +40,10 @@ import {
   TouchButtonKey,
   TouchButtonPositions,
   TouchButtonSizes,
+  WeaponChestReward,
+  WeaponDef,
   WeaponSlotId,
+  WeaponTraderState,
 } from './types/game';
 import { FPSEngine } from './game/FPSEngine';
 import { soundEngine } from './audio/soundEngine';
@@ -43,6 +64,12 @@ import type {
 } from './types/multiplayer';
 
 const STORAGE_KEY = 'vanguard_six_loadout_v1';
+const OWNED_WEAPONS_STORAGE_KEY = 'vanguard_six_owned_weapons_v1';
+const FREE_WEAPON_UNLOCKS_STORAGE_KEY = 'vanguard_six_free_weapon_unlocks_v1';
+const WEAPON_TRADER_STORAGE_KEY = 'vanguard_six_weapon_trader_v1';
+const CHEST_APOLOGY_STORAGE_KEY = 'vanguard_six_chest_apology_v1';
+const CHEST_APOLOGY_DIAMONDS = 250;
+const CHEST_APOLOGY_COUPONS = 250;
 const SETTINGS_STORAGE_KEY = 'vanguard_six_settings_v2';
 const CURRENCY_STORAGE_KEY = 'vanguard_six_currency_v1';
 const OWNED_ARMORS_STORAGE_KEY = 'vanguard_six_owned_armors_v1';
@@ -156,7 +183,42 @@ function clampBtnSize(val: unknown, fallback: number): number {
     : fallback;
 }
 
-function loadInitialLoadout(): LoadoutMap {
+function loadInitialOwnedWeapons(): string[] {
+  const base = new Set<string>(STARTER_WEAPON_IDS);
+  try {
+    const raw = localStorage.getItem(OWNED_WEAPONS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        for (const id of parsed) {
+          if (typeof id === 'string' && WEAPON_BY_ID[id]) {
+            base.add(id);
+          }
+        }
+      }
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return Array.from(base);
+}
+
+function loadInitialFreeWeaponUnlocks(): number {
+  try {
+    const raw = localStorage.getItem(FREE_WEAPON_UNLOCKS_STORAGE_KEY);
+    if (raw === null) return INITIAL_FREE_WEAPON_UNLOCKS;
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed)) {
+      return Math.max(0, Math.min(INITIAL_FREE_WEAPON_UNLOCKS, Math.floor(parsed)));
+    }
+    return INITIAL_FREE_WEAPON_UNLOCKS;
+  } catch {
+    return INITIAL_FREE_WEAPON_UNLOCKS;
+  }
+}
+
+function loadInitialLoadout(ownedIds: string[]): LoadoutMap {
+  const ownedSet = new Set(ownedIds);
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return { ...DEFAULT_LOADOUT };
@@ -164,7 +226,7 @@ function loadInitialLoadout(): LoadoutMap {
     const merged: LoadoutMap = { ...DEFAULT_LOADOUT };
     ([1, 2, 3, 4, 5, 6] as WeaponSlotId[]).forEach((slot) => {
       const id = parsed[slot];
-      if (id && WEAPON_BY_ID[id] && WEAPON_BY_ID[id].slot === slot) {
+      if (id && WEAPON_BY_ID[id] && WEAPON_BY_ID[id].slot === slot && ownedSet.has(id)) {
         merged[slot] = id;
       }
     });
@@ -251,7 +313,7 @@ function loadInitialSettings(): ControlSettings {
 function loadInitialCurrency(): PlayerCurrency {
   try {
     const raw = localStorage.getItem(CURRENCY_STORAGE_KEY);
-    if (!raw) return { diamonds: 0, steel: 0 };
+    if (!raw) return { diamonds: 0, steel: 0, coupons: 0 };
     const parsed = JSON.parse(raw) as Partial<PlayerCurrency>;
     return {
       diamonds:
@@ -262,10 +324,54 @@ function loadInitialCurrency(): PlayerCurrency {
         typeof parsed.steel === 'number' && Number.isFinite(parsed.steel)
           ? Math.max(0, Math.floor(parsed.steel))
           : 0,
+      coupons:
+        typeof parsed.coupons === 'number' && Number.isFinite(parsed.coupons)
+          ? Math.max(0, Math.floor(parsed.coupons))
+          : 0,
     };
   } catch {
-    return { diamonds: 0, steel: 0 };
+    return { diamonds: 0, steel: 0, coupons: 0 };
   }
+}
+
+function loadInitialWeaponTrader(ownedWeaponIds: string[]): WeaponTraderState {
+  const currentPeriod = getTraderPeriodIndex();
+  try {
+    const raw = localStorage.getItem(WEAPON_TRADER_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<WeaponTraderState>;
+      if (
+        parsed.periodIndex === currentPeriod &&
+        Array.isArray(parsed.weaponIds) &&
+        parsed.weaponIds.length === 3 &&
+        parsed.weaponIds.every((id) => typeof id === 'string' && Boolean(WEAPON_BY_ID[id]))
+      ) {
+        const rerollsUsed =
+          typeof parsed.rerollsUsed === 'number' && Number.isFinite(parsed.rerollsUsed)
+            ? Math.max(0, Math.min(MAX_TRADER_REROLLS, Math.floor(parsed.rerollsUsed)))
+            : 0;
+        return {
+          periodIndex: currentPeriod,
+          weaponIds: parsed.weaponIds,
+          rerollsUsed,
+        };
+      }
+    }
+  } catch {
+    // Ignore storage errors
+  }
+
+  const fresh: WeaponTraderState = {
+    periodIndex: currentPeriod,
+    weaponIds: rollTraderLineup(currentPeriod, 0, ownedWeaponIds),
+    rerollsUsed: 0,
+  };
+  try {
+    localStorage.setItem(WEAPON_TRADER_STORAGE_KEY, JSON.stringify(fresh));
+  } catch {
+    // Ignore storage errors
+  }
+  return fresh;
 }
 
 function loadInitialOwnedArmors(): string[] {
@@ -386,13 +492,23 @@ export default function App() {
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<FPSEngine | null>(null);
 
-  const [loadout, setLoadout] = useState<LoadoutMap>(loadInitialLoadout);
+  const [ownedWeaponIds, setOwnedWeaponIds] = useState<string[]>(loadInitialOwnedWeapons);
+  const [freeWeaponUnlocks, setFreeWeaponUnlocks] = useState<number>(loadInitialFreeWeaponUnlocks);
+  const [weaponTrader, setWeaponTrader] = useState<WeaponTraderState>(() =>
+    loadInitialWeaponTrader(loadInitialOwnedWeapons()),
+  );
+  const [loadout, setLoadout] = useState<LoadoutMap>(() =>
+    loadInitialLoadout(loadInitialOwnedWeapons()),
+  );
   const [settings, setSettings] = useState<ControlSettings>(loadInitialSettings);
   const [currency, setCurrency] = useState<PlayerCurrency>(loadInitialCurrency);
+  const [chestApologyWeapons, setChestApologyWeapons] = useState<string[] | null>(null);
   const [ownedArmorIds, setOwnedArmorIds] = useState<string[]>(loadInitialOwnedArmors);
   const [armorLoadout, setArmorLoadout] = useState<ArmorLoadoutMap>(loadInitialArmorLoadout);
   const [ownedGadgetIds, setOwnedGadgetIds] = useState<string[]>(loadInitialOwnedGadgets);
   const [gadgetLoadout, setGadgetLoadout] = useState<GadgetLoadoutMap>(loadInitialGadgetLoadout);
+  const ownedWeaponIdsRef = useRef<string[]>(ownedWeaponIds);
+  ownedWeaponIdsRef.current = ownedWeaponIds;
   const [detectedTouch, setDetectedTouch] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     return window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
@@ -452,6 +568,60 @@ export default function App() {
       : detectedTouch;
 
   useEffect(() => {
+    try {
+      if (localStorage.getItem(CHEST_APOLOGY_STORAGE_KEY) === '1') return;
+      const rawLoadout = localStorage.getItem(STORAGE_KEY);
+      if (!rawLoadout) return;
+      const parsedLoadout = JSON.parse(rawLoadout) as Partial<LoadoutMap>;
+
+      const storedOwnedSet = new Set<string>(STARTER_WEAPON_IDS);
+      const rawOwned = localStorage.getItem(OWNED_WEAPONS_STORAGE_KEY);
+      if (rawOwned) {
+        const parsedOwned = JSON.parse(rawOwned);
+        if (Array.isArray(parsedOwned)) {
+          for (const id of parsedOwned) {
+            if (typeof id === 'string') storedOwnedSet.add(id);
+          }
+        }
+      }
+
+      const affectedNames: string[] = [];
+      ([1, 2, 3, 4, 5, 6] as WeaponSlotId[]).forEach((slot) => {
+        const id = parsedLoadout[slot];
+        if (
+          id &&
+          WEAPON_BY_ID[id] &&
+          WEAPON_BY_ID[id].slot === slot &&
+          getWeaponAcquisition(id).method === 'chest' &&
+          !storedOwnedSet.has(id)
+        ) {
+          affectedNames.push(WEAPON_BY_ID[id].jpName);
+        }
+      });
+
+      if (affectedNames.length === 0) return;
+
+      localStorage.setItem(CHEST_APOLOGY_STORAGE_KEY, '1');
+      setCurrency((prev) => {
+        const updated: PlayerCurrency = {
+          diamonds: prev.diamonds + CHEST_APOLOGY_DIAMONDS,
+          steel: prev.steel,
+          coupons: prev.coupons + CHEST_APOLOGY_COUPONS,
+        };
+        try {
+          localStorage.setItem(CURRENCY_STORAGE_KEY, JSON.stringify(updated));
+        } catch {
+          // Ignore storage quota errors
+        }
+        return updated;
+      });
+      setChestApologyWeapons(affectedNames);
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  useEffect(() => {
     const onPointer = (e: PointerEvent) => {
       if (e.pointerType === 'touch') {
         setDetectedTouch(true);
@@ -482,6 +652,7 @@ export default function App() {
               const updated: PlayerCurrency = {
                 diamonds: prev.diamonds + reward.diamonds,
                 steel: prev.steel + reward.steel,
+                coupons: prev.coupons,
               };
               try {
                 localStorage.setItem(CURRENCY_STORAGE_KEY, JSON.stringify(updated));
@@ -773,7 +944,7 @@ export default function App() {
     });
   }, []);
 
-  const handleEquipWeapon = useCallback(
+  const equipWeaponInternal = useCallback(
     (slot: WeaponSlotId, weaponId: string) => {
       soundEngine.playSwitch();
       setLoadout((prev) => {
@@ -795,6 +966,330 @@ export default function App() {
     },
     [mpRoom],
   );
+
+  const handleEquipWeapon = useCallback(
+    (slot: WeaponSlotId, weaponId: string) => {
+      if (!ownedWeaponIdsRef.current.includes(weaponId)) return;
+      equipWeaponInternal(slot, weaponId);
+    },
+    [equipWeaponInternal],
+  );
+
+  const handleFreeUnlockWeapon = useCallback(
+    (weapon: WeaponDef) => {
+      if (ownedWeaponIdsRef.current.includes(weapon.id)) {
+        equipWeaponInternal(weapon.slot, weapon.id);
+        return;
+      }
+      if (freeWeaponUnlocks <= 0) return;
+      if (getWeaponAcquisition(weapon.id).method !== 'purchase') return;
+
+      soundEngine.playPickup();
+      const nextFree = Math.max(0, freeWeaponUnlocks - 1);
+      setFreeWeaponUnlocks(nextFree);
+      try {
+        localStorage.setItem(FREE_WEAPON_UNLOCKS_STORAGE_KEY, String(nextFree));
+      } catch {
+        // Ignore storage quota errors
+      }
+
+      const nextOwned = [...ownedWeaponIdsRef.current, weapon.id];
+      ownedWeaponIdsRef.current = nextOwned;
+      setOwnedWeaponIds(nextOwned);
+      try {
+        localStorage.setItem(OWNED_WEAPONS_STORAGE_KEY, JSON.stringify(nextOwned));
+      } catch {
+        // Ignore storage quota errors
+      }
+
+      equipWeaponInternal(weapon.slot, weapon.id);
+    },
+    [freeWeaponUnlocks, equipWeaponInternal],
+  );
+
+  const handleBuyWeapon = useCallback(
+    (weapon: WeaponDef, payWith: 'steel' | 'diamonds') => {
+      if (ownedWeaponIdsRef.current.includes(weapon.id)) {
+        equipWeaponInternal(weapon.slot, weapon.id);
+        return;
+      }
+      const acq = getWeaponAcquisition(weapon.id);
+      if (acq.method !== 'purchase') return;
+      const cost = payWith === 'steel' ? acq.steelCost : acq.diamondCost;
+      if (payWith === 'steel' && currency.steel < cost) return;
+      if (payWith === 'diamonds' && currency.diamonds < cost) return;
+
+      soundEngine.playPickup();
+      const nextCurrency: PlayerCurrency = {
+        diamonds: payWith === 'diamonds' ? currency.diamonds - cost : currency.diamonds,
+        steel: payWith === 'steel' ? currency.steel - cost : currency.steel,
+        coupons: currency.coupons,
+      };
+      setCurrency(nextCurrency);
+      try {
+        localStorage.setItem(CURRENCY_STORAGE_KEY, JSON.stringify(nextCurrency));
+      } catch {
+        // Ignore storage quota errors
+      }
+
+      const nextOwned = [...ownedWeaponIdsRef.current, weapon.id];
+      ownedWeaponIdsRef.current = nextOwned;
+      setOwnedWeaponIds(nextOwned);
+      try {
+        localStorage.setItem(OWNED_WEAPONS_STORAGE_KEY, JSON.stringify(nextOwned));
+      } catch {
+        // Ignore storage quota errors
+      }
+
+      equipWeaponInternal(weapon.slot, weapon.id);
+    },
+    [currency, equipWeaponInternal],
+  );
+
+  const handleOpenWeaponChest = useCallback((): WeaponChestReward | null => {
+    if (currency.steel < WEAPON_CHEST_STEEL_COST) return null;
+
+    const ownedSet = new Set(ownedWeaponIdsRef.current);
+    const pool = CHEST_WEAPONS.filter((w) => !ownedSet.has(w.id));
+    const diamondDropTable = [12, 16, 20, 24] as const;
+    const couponDropTable = [20, 25, 30, 35] as const;
+
+    const roll = Math.random();
+    let reward: WeaponChestReward;
+    if (pool.length > 0 && roll < 0.35) {
+      const won = pool[Math.floor(Math.random() * pool.length)];
+      reward = { kind: 'weapon', weapon: won };
+    } else if (pool.length > 0 ? roll < 0.65 : roll < 0.45) {
+      const amount = diamondDropTable[Math.floor(Math.random() * diamondDropTable.length)];
+      reward = { kind: 'diamonds', amount };
+    } else {
+      const amount = couponDropTable[Math.floor(Math.random() * couponDropTable.length)];
+      reward = { kind: 'coupons', amount };
+    }
+
+    soundEngine.playPickup();
+
+    const nextCurrency: PlayerCurrency = {
+      diamonds: currency.diamonds + (reward.kind === 'diamonds' ? reward.amount : 0),
+      steel: currency.steel - WEAPON_CHEST_STEEL_COST,
+      coupons: currency.coupons + (reward.kind === 'coupons' ? reward.amount : 0),
+    };
+    setCurrency(nextCurrency);
+    try {
+      localStorage.setItem(CURRENCY_STORAGE_KEY, JSON.stringify(nextCurrency));
+    } catch {
+      // Ignore storage quota errors
+    }
+
+    if (reward.kind === 'weapon') {
+      const nextOwned = [...ownedWeaponIdsRef.current, reward.weapon.id];
+      ownedWeaponIdsRef.current = nextOwned;
+      setOwnedWeaponIds(nextOwned);
+      try {
+        localStorage.setItem(OWNED_WEAPONS_STORAGE_KEY, JSON.stringify(nextOwned));
+      } catch {
+        // Ignore storage quota errors
+      }
+    }
+
+    return reward;
+  }, [currency]);
+
+  const handleOpenDiamondChest = useCallback((): WeaponChestReward | null => {
+    if (currency.diamonds < DIAMOND_CHEST_DIAMOND_COST) return null;
+
+    const ownedSet = new Set(ownedWeaponIdsRef.current);
+    const unownedAll = CHEST_WEAPONS.filter((w) => !ownedSet.has(w.id));
+    const unownedApex = APEX_CHEST_WEAPONS.filter((w) => !ownedSet.has(w.id));
+    const unownedOther = unownedAll.filter((w) => !APEX_CHEST_WEAPON_IDS.has(w.id));
+    const steelDropTable = [50, 65, 80, 100] as const;
+
+    let reward: WeaponChestReward;
+    if (unownedAll.length > 0 && Math.random() < 0.65) {
+      const pool =
+        unownedApex.length > 0 && (unownedOther.length === 0 || Math.random() < 0.8)
+          ? unownedApex
+          : unownedOther.length > 0
+          ? unownedOther
+          : unownedAll;
+      const won = pool[Math.floor(Math.random() * pool.length)];
+      reward = { kind: 'weapon', weapon: won };
+    } else {
+      const amount = steelDropTable[Math.floor(Math.random() * steelDropTable.length)];
+      reward = { kind: 'steel', amount };
+    }
+
+    soundEngine.playPickup();
+
+    const nextCurrency: PlayerCurrency = {
+      diamonds: currency.diamonds - DIAMOND_CHEST_DIAMOND_COST,
+      steel: currency.steel + (reward.kind === 'steel' ? reward.amount : 0),
+      coupons: currency.coupons,
+    };
+    setCurrency(nextCurrency);
+    try {
+      localStorage.setItem(CURRENCY_STORAGE_KEY, JSON.stringify(nextCurrency));
+    } catch {
+      // Ignore storage quota errors
+    }
+
+    if (reward.kind === 'weapon') {
+      const nextOwned = [...ownedWeaponIdsRef.current, reward.weapon.id];
+      ownedWeaponIdsRef.current = nextOwned;
+      setOwnedWeaponIds(nextOwned);
+      try {
+        localStorage.setItem(OWNED_WEAPONS_STORAGE_KEY, JSON.stringify(nextOwned));
+      } catch {
+        // Ignore storage quota errors
+      }
+    }
+
+    return reward;
+  }, [currency]);
+
+  const handleExchangeCouponWeapon = useCallback(
+    (weapon: WeaponDef) => {
+      if (ownedWeaponIdsRef.current.includes(weapon.id)) {
+        equipWeaponInternal(weapon.slot, weapon.id);
+        return;
+      }
+      if (!isCouponExchangeEligible(weapon.id)) return;
+      if (currency.coupons < WEAPON_COUPON_EXCHANGE_COST) return;
+
+      soundEngine.playPickup();
+      const nextCurrency: PlayerCurrency = {
+        diamonds: currency.diamonds,
+        steel: currency.steel,
+        coupons: currency.coupons - WEAPON_COUPON_EXCHANGE_COST,
+      };
+      setCurrency(nextCurrency);
+      try {
+        localStorage.setItem(CURRENCY_STORAGE_KEY, JSON.stringify(nextCurrency));
+      } catch {
+        // Ignore storage quota errors
+      }
+
+      const nextOwned = [...ownedWeaponIdsRef.current, weapon.id];
+      ownedWeaponIdsRef.current = nextOwned;
+      setOwnedWeaponIds(nextOwned);
+      try {
+        localStorage.setItem(OWNED_WEAPONS_STORAGE_KEY, JSON.stringify(nextOwned));
+      } catch {
+        // Ignore storage quota errors
+      }
+
+      equipWeaponInternal(weapon.slot, weapon.id);
+    },
+    [currency, equipWeaponInternal],
+  );
+
+  const syncWeaponTraderPeriod = useCallback(() => {
+    const currentPeriod = getTraderPeriodIndex();
+    setWeaponTrader((prev) => {
+      if (prev.periodIndex === currentPeriod) return prev;
+      const rotated: WeaponTraderState = {
+        periodIndex: currentPeriod,
+        weaponIds: rollTraderLineup(currentPeriod, 0, ownedWeaponIdsRef.current),
+        rerollsUsed: 0,
+      };
+      try {
+        localStorage.setItem(WEAPON_TRADER_STORAGE_KEY, JSON.stringify(rotated));
+      } catch {
+        // Ignore storage errors
+      }
+      return rotated;
+    });
+  }, []);
+
+  useEffect(() => {
+    if (phase !== 'armory') return;
+    syncWeaponTraderPeriod();
+    const timer = window.setInterval(syncWeaponTraderPeriod, 15000);
+    return () => window.clearInterval(timer);
+  }, [phase, syncWeaponTraderPeriod]);
+
+  const handleBuyTraderWeapon = useCallback(
+    (weapon: WeaponDef) => {
+      const currentPeriod = getTraderPeriodIndex();
+      if (weaponTrader.periodIndex !== currentPeriod) {
+        syncWeaponTraderPeriod();
+        return;
+      }
+      if (!weaponTrader.weaponIds.includes(weapon.id)) return;
+      if (ownedWeaponIdsRef.current.includes(weapon.id)) {
+        equipWeaponInternal(weapon.slot, weapon.id);
+        return;
+      }
+      const price = getTraderDiamondPrice(weapon);
+      if (currency.diamonds < price) return;
+
+      soundEngine.playPickup();
+      const nextCurrency: PlayerCurrency = {
+        diamonds: currency.diamonds - price,
+        steel: currency.steel,
+        coupons: currency.coupons,
+      };
+      setCurrency(nextCurrency);
+      try {
+        localStorage.setItem(CURRENCY_STORAGE_KEY, JSON.stringify(nextCurrency));
+      } catch {
+        // Ignore storage quota errors
+      }
+
+      const nextOwned = [...ownedWeaponIdsRef.current, weapon.id];
+      ownedWeaponIdsRef.current = nextOwned;
+      setOwnedWeaponIds(nextOwned);
+      try {
+        localStorage.setItem(OWNED_WEAPONS_STORAGE_KEY, JSON.stringify(nextOwned));
+      } catch {
+        // Ignore storage quota errors
+      }
+
+      equipWeaponInternal(weapon.slot, weapon.id);
+    },
+    [currency, weaponTrader, equipWeaponInternal, syncWeaponTraderPeriod],
+  );
+
+  const handleRerollTrader = useCallback(() => {
+    const currentPeriod = getTraderPeriodIndex();
+    if (weaponTrader.periodIndex !== currentPeriod) {
+      syncWeaponTraderPeriod();
+      return;
+    }
+    if (weaponTrader.rerollsUsed >= MAX_TRADER_REROLLS) return;
+    if (currency.diamonds < TRADER_REROLL_DIAMOND_COST) return;
+
+    soundEngine.playSwitch();
+    const nextCurrency: PlayerCurrency = {
+      diamonds: currency.diamonds - TRADER_REROLL_DIAMOND_COST,
+      steel: currency.steel,
+      coupons: currency.coupons,
+    };
+    setCurrency(nextCurrency);
+    try {
+      localStorage.setItem(CURRENCY_STORAGE_KEY, JSON.stringify(nextCurrency));
+    } catch {
+      // Ignore storage quota errors
+    }
+
+    const nextRerolls = weaponTrader.rerollsUsed + 1;
+    const nextTrader: WeaponTraderState = {
+      periodIndex: currentPeriod,
+      weaponIds: rollTraderLineup(
+        currentPeriod,
+        nextRerolls,
+        ownedWeaponIdsRef.current,
+        weaponTrader.weaponIds,
+      ),
+      rerollsUsed: nextRerolls,
+    };
+    setWeaponTrader(nextTrader);
+    try {
+      localStorage.setItem(WEAPON_TRADER_STORAGE_KEY, JSON.stringify(nextTrader));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [currency, weaponTrader, syncWeaponTraderPeriod]);
 
   const handleUpdateSettings = useCallback((next: ControlSettings) => {
     setSettings(next);
@@ -962,6 +1457,7 @@ export default function App() {
       const nextCurrency: PlayerCurrency = {
         diamonds: currency.diamonds - armor.diamondCost,
         steel: currency.steel - armor.steelCost,
+        coupons: currency.coupons,
       };
       setCurrency(nextCurrency);
       try {
@@ -1045,6 +1541,7 @@ export default function App() {
       const nextCurrency: PlayerCurrency = {
         diamonds: currency.diamonds - gadget.diamondCost,
         steel: currency.steel - gadget.steelCost,
+        coupons: currency.coupons,
       };
       setCurrency(nextCurrency);
       try {
@@ -1232,6 +1729,8 @@ export default function App() {
           gameMode={settings.gameMode}
           stageId={settings.stageId}
           currency={currency}
+          apologyWeapons={chestApologyWeapons}
+          onDismissApology={() => setChestApologyWeapons(null)}
           onSelectGameMode={handleSelectGameMode}
           onSelectStage={handleSelectStage}
           onStart={handleStart}
@@ -1293,7 +1792,18 @@ export default function App() {
       {phase === 'armory' && (
         <ArmoryModal
           loadout={loadout}
+          currency={currency}
+          ownedWeaponIds={ownedWeaponIds}
+          freeWeaponUnlocks={freeWeaponUnlocks}
+          traderState={weaponTrader}
           onEquipWeapon={handleEquipWeapon}
+          onFreeUnlockWeapon={handleFreeUnlockWeapon}
+          onBuyWeapon={handleBuyWeapon}
+          onOpenWeaponChest={handleOpenWeaponChest}
+          onOpenDiamondChest={handleOpenDiamondChest}
+          onExchangeCouponWeapon={handleExchangeCouponWeapon}
+          onBuyTraderWeapon={handleBuyTraderWeapon}
+          onRerollTrader={handleRerollTrader}
           onClose={handleCloseArmory}
           primaryButtonLabel={
             armoryOrigin === 'playing' ? '戦闘に戻る' : '編成を確定する'

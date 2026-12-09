@@ -131,6 +131,7 @@ interface EnemyEntity {
   netGuarding?: boolean;
   netElectrified?: boolean;
   netAntiAimAssist?: boolean;
+  netCrowAssistReduce?: boolean;
   netDisconnected?: boolean;
   walkPhase?: number;
   nameplate?: ActorNameplate;
@@ -431,7 +432,6 @@ export class FPSEngine {
     6: 0,
   };
   private electrifyJamNoticeCooldown = 0;
-  private crowSetBuffTimer = 0;
   private cyanSpiritsBuffTimer = 0;
   private sakuraAntiAssistTimer = 0;
   private crowDashTimer = 0;
@@ -597,6 +597,7 @@ export class FPSEngine {
   private settings: ControlSettings;
   private recentLookTimer = 0;
   private assistCloseness = 0;
+  private assistTargetReduced = false;
 
   // Loop & FPS tracking
   private frameId = 0;
@@ -831,9 +832,6 @@ export class FPSEngine {
         reloading: false,
         reloadProgress: 0,
       };
-    }
-    if (!this.getWeaponSetBonuses().crowMomentum) {
-      this.crowSetBuffTimer = 0;
     }
     const prevMaxShield = this.maxShield;
     this.maxShield =
@@ -1103,7 +1101,6 @@ export class FPSEngine {
     this.playerSensDownTimer = 0;
     this.playerWeakTimer = 0;
     this.playerWeakMult = 1;
-    this.crowSetBuffTimer = 0;
     this.cyanSpiritsBuffTimer = 0;
     this.sakuraAntiAssistTimer = 0;
     this.deadlyAccessAutoFiring = false;
@@ -1298,7 +1295,8 @@ export class FPSEngine {
       : isSakuraAssist || isCyanAssist
       ? Math.max(0.88, this.settings.aimAssistStrength * 1.15)
       : this.settings.aimAssistStrength;
-    return Math.max(0.35, 1.0 - this.assistCloseness * 0.4 * strength);
+    const frictionScale = this.assistTargetReduced ? 0.2 : 1.0;
+    return Math.max(0.35, 1.0 - this.assistCloseness * 0.4 * strength * frictionScale);
   }
 
   public addTouchLook(dx: number, dy: number) {
@@ -1475,7 +1473,6 @@ export class FPSEngine {
     this.playerSensDownTimer = 0;
     this.playerWeakTimer = 0;
     this.playerWeakMult = 1;
-    this.crowSetBuffTimer = 0;
     this.cyanSpiritsBuffTimer = 0;
     this.sakuraAntiAssistTimer = 0;
     this.deadlyAccessAutoFiring = false;
@@ -3265,9 +3262,10 @@ export class FPSEngine {
 
     let mpTargetNetId: string | undefined;
     if (isLethalDrone && this.isMultiplayer) {
+      const canSeeStealth = this.getWeaponSetBonuses().crowMomentum;
       let bestScore = Infinity;
       for (const e of this.enemies) {
-        if (e.isDead || !e.netId || e.isAlly || e.netStealth) continue;
+        if (e.isDead || !e.netId || e.isAlly || (e.netStealth && !canSeeStealth)) continue;
         if (!this.isHostile(0, 1, e.id, e.team)) continue;
         _v2.set(e.pos.x, e.pos.y + e.rig.height * 0.56, e.pos.z).sub(muzzleWorld);
         const dist = _v2.length();
@@ -3832,10 +3830,11 @@ export class FPSEngine {
 
     let bestNetTargetId: string | undefined;
     if (this.isMultiplayer) {
+      const canSeeStealth = this.getWeaponSetBonuses().crowMomentum;
       let bestScore = -Infinity;
       for (const e of this.enemies) {
         if (e.isDead || e.invulnTimer > 0 || !e.netId || !this.isHostile(0, 1, e.id, e.team)) continue;
-        if (e.netStealth && !e.isAlly) continue;
+        if (e.netStealth && !e.isAlly && !canSeeStealth) continue;
         _v1.set(e.pos.x, e.pos.y + e.rig.height * 0.56, e.pos.z).sub(this.camera.position);
         const dist = _v1.length();
         if (dist > 68 || dist < 0.25) continue;
@@ -4618,12 +4617,6 @@ export class FPSEngine {
       }
       this.hitstopTimer = Math.max(this.hitstopTimer, 0.024);
 
-      if (this.getWeaponSetBonuses().crowMomentum) {
-        this.crowSetBuffTimer = 10.0;
-        this.statusTip = '黒鴉王手発動：移動速度+30% / 被ダメージ30%軽減 (10s)';
-        this.statusTipTimer = 1.8;
-      }
-
       if (this.getWeaponSetBonuses().cyanSpirits) {
         this.hp = Math.min(this.maxHp, this.hp + 30);
         this.shield = Math.min(this.maxShield, this.shield + 50);
@@ -4884,9 +4877,6 @@ export class FPSEngine {
     if (this.orbitShieldTimer > 0 && !isBurnTick) {
       finalAmount = Math.max(1, Math.round(finalAmount * (1 - this.orbitShieldDmgReduction)));
     }
-    if (this.crowSetBuffTimer > 0) {
-      finalAmount = Math.max(1, Math.round(finalAmount * 0.7));
-    }
     if (this.fatalDamageCutTimer > 0) {
       finalAmount = Math.max(1, Math.round(finalAmount * 0.6));
     }
@@ -4930,7 +4920,6 @@ export class FPSEngine {
       this.playerSensDownTimer = 0;
       this.playerWeakTimer = 0;
       this.playerWeakMult = 1;
-      this.crowSetBuffTimer = 0;
       this.cyanSpiritsBuffTimer = 0;
       this.sakuraAntiAssistTimer = 0;
       this.fatalDamageCutTimer = 0;
@@ -5017,7 +5006,6 @@ export class FPSEngine {
     this.playerSensDownTimer = 0;
     this.playerWeakTimer = 0;
     this.playerWeakMult = 1;
-    this.crowSetBuffTimer = 0;
     this.cyanSpiritsBuffTimer = 0;
     this.sakuraAntiAssistTimer = 0;
     this.fatalDamageCutTimer = 0;
@@ -5379,7 +5367,6 @@ export class FPSEngine {
           this.playerWeakTimer = Math.max(0, this.playerWeakTimer - dt);
           if (this.playerWeakTimer <= 0) this.playerWeakMult = 1;
         }
-        if (this.crowSetBuffTimer > 0) this.crowSetBuffTimer = Math.max(0, this.crowSetBuffTimer - dt);
         if (this.cyanSpiritsBuffTimer > 0) {
           this.cyanSpiritsBuffTimer = Math.max(0, this.cyanSpiritsBuffTimer - dt);
         }
@@ -5560,7 +5547,6 @@ export class FPSEngine {
     this.playerSensDownTimer = 0;
     this.playerWeakTimer = 0;
     this.playerWeakMult = 1;
-    this.crowSetBuffTimer = 0;
     this.cyanSpiritsBuffTimer = 0;
     this.sakuraAntiAssistTimer = 0;
     this.fatalDamageCutTimer = 0;
@@ -5709,6 +5695,7 @@ export class FPSEngine {
     const hasBuiltinAssist = isStrongSniperAssist || isCrowNightmare || isSakuraAssist || isCyanAssist;
     if (!this.settings.aimAssist && !hasBuiltinAssist) {
       this.assistCloseness = 0;
+      this.assistTargetReduced = false;
       return;
     }
 
@@ -5749,6 +5736,7 @@ export class FPSEngine {
 
     let bestDot = minDot;
     let hasTarget = false;
+    let bestTarget: EnemyEntity | null = null;
 
     for (let i = 0; i < this.enemies.length; i++) {
       const e = this.enemies[i];
@@ -5772,13 +5760,16 @@ export class FPSEngine {
       bestDot = dot;
       _v4.copy(_v3);
       hasTarget = true;
+      bestTarget = e;
     }
 
     if (!hasTarget) {
       this.assistCloseness = THREE.MathUtils.damp(this.assistCloseness, 0, 16, dt);
+      this.assistTargetReduced = false;
       return;
     }
 
+    this.assistTargetReduced = Boolean(bestTarget?.netCrowAssistReduce);
     const angle = Math.acos(THREE.MathUtils.clamp(bestDot, -1, 1));
     const closeness = THREE.MathUtils.clamp(1 - angle / maxAngle, 0, 1);
     this.assistCloseness = THREE.MathUtils.damp(this.assistCloseness, closeness, 16, dt);
@@ -5804,6 +5795,7 @@ export class FPSEngine {
       while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
       const pitchDiff = desiredPitch - this.pitch;
 
+      const crowReduceMult = this.assistTargetReduced ? 0.2 : 1.0;
       const strength = isStrongSniperAssist
         ? Math.max(1.15, this.settings.aimAssistStrength * 1.65)
         : isCrowNightmare
@@ -5812,20 +5804,20 @@ export class FPSEngine {
         ? Math.max(0.95, this.settings.aimAssistStrength * 1.25)
         : this.settings.aimAssistStrength;
       const curve = closeness * (1.35 - closeness * 0.35);
-      const maxYawStep = (isStrongSniperAssist ? 1.65 : isCrowNightmare ? 1.35 : isSakuraAssist || isCyanAssist ? 1.12 : 0.65) * strength * dt;
-      const maxPitchStep = (isStrongSniperAssist ? 1.2 : isCrowNightmare ? 1.0 : isSakuraAssist || isCyanAssist ? 0.82 : 0.45) * strength * dt;
+      const maxYawStep = (isStrongSniperAssist ? 1.65 : isCrowNightmare ? 1.35 : isSakuraAssist || isCyanAssist ? 1.12 : 0.65) * strength * crowReduceMult * dt;
+      const maxPitchStep = (isStrongSniperAssist ? 1.2 : isCrowNightmare ? 1.0 : isSakuraAssist || isCyanAssist ? 0.82 : 0.45) * strength * crowReduceMult * dt;
       const yawRate = isStrongSniperAssist ? 13.5 : isCrowNightmare ? 11.2 : isSakuraAssist || isCyanAssist ? 9.4 : 7.5;
       const pitchRate = isStrongSniperAssist ? 11.5 : isCrowNightmare ? 9.2 : isSakuraAssist || isCyanAssist ? 7.6 : 6.2;
 
       this.yaw += THREE.MathUtils.clamp(
-        yawDiff * Math.min(1, dt * yawRate * strength * curve),
+        yawDiff * Math.min(1, dt * yawRate * strength * curve) * crowReduceMult,
         -maxYawStep,
         maxYawStep,
       );
       this.pitch = THREE.MathUtils.clamp(
         this.pitch +
           THREE.MathUtils.clamp(
-            pitchDiff * Math.min(1, dt * pitchRate * strength * curve),
+            pitchDiff * Math.min(1, dt * pitchRate * strength * curve) * crowReduceMult,
             -maxPitchStep,
             maxPitchStep,
           ),
@@ -5892,9 +5884,6 @@ export class FPSEngine {
       this.playerWeakTimer = Math.max(0, this.playerWeakTimer - dt);
       if (this.playerWeakTimer <= 0) this.playerWeakMult = 1;
     }
-    if (this.crowSetBuffTimer > 0) {
-      this.crowSetBuffTimer = Math.max(0, this.crowSetBuffTimer - dt);
-    }
     if (this.cyanSpiritsBuffTimer > 0) {
       this.cyanSpiritsBuffTimer = Math.max(0, this.cyanSpiritsBuffTimer - dt);
     }
@@ -5947,8 +5936,7 @@ export class FPSEngine {
     const guardSpeedMult = this.guardTimer > 0 ? 1 - guardPenalty : 1.0;
     const slowSpeedMult =
       this.playerSlowTimer > 0 ? 1 - (1 - 0.48) * this.getStatusScale('slow') : 1.0;
-    const crowSpeedMult =
-      (this.crowSetBuffTimer > 0 ? 1.3 : 1.0) * (this.cyanSpiritsBuffTimer > 0 ? 1.25 : 1.0);
+    const crowSpeedMult = this.cyanSpiritsBuffTimer > 0 ? 1.25 : 1.0;
     const gadgetSpeedMult =
       (this.blinkSpeedTimer > 0 ? 1.4 : 1.0) *
       (this.bloodlustTimer > 0 ? 1.28 : 1.0) *
@@ -6759,12 +6747,25 @@ export class FPSEngine {
           e.rig.armorMat.emissive.setHex(e.hitFlashTimer > 0 ? 0xffffff : 0x000000);
           e.rig.armorMat.emissiveIntensity = e.hitFlashTimer > 0 ? 0.65 : 0;
         }
-        const hiddenByStealth = Boolean(e.netStealth) && !e.isAlly;
+        const canSeeStealth = this.getWeaponSetBonuses().crowMomentum;
+        const hiddenByStealth = Boolean(e.netStealth) && !e.isAlly && !canSeeStealth;
         const isPseudo = Boolean(e.netPseudoStealth);
         const shouldShow = !e.isDead && !hiddenByStealth;
         e.rig.root.visible = shouldShow;
         e.rig.setStealthOpacity(
-          e.netStealth && e.isAlly ? 0.36 : isPseudo ? (e.isAlly ? 0.42 : 0.18) : 1.0,
+          e.netStealth
+            ? e.isAlly
+              ? 0.36
+              : canSeeStealth
+              ? 0.58
+              : 1.0
+            : isPseudo
+            ? e.isAlly
+              ? 0.42
+              : canSeeStealth
+              ? 0.72
+              : 0.18
+            : 1.0,
         );
         e.rig.guardShield.visible = shouldShow && Boolean(e.netGuarding);
         if (shouldShow && e.netElectrified && Math.random() < dt * 7) {
@@ -6776,7 +6777,7 @@ export class FPSEngine {
           this.spawnParticles(_v1, 1, new THREE.Color(0xdc2626), 3.6);
         }
         if (e.nameplate) {
-          e.nameplate.sprite.visible = shouldShow && (!isPseudo || e.isAlly);
+          e.nameplate.sprite.visible = shouldShow && (canSeeStealth || !isPseudo || e.isAlly);
         }
         if (e.fatalBombMarker) {
           const showBomb = shouldShow && (e.fatalBombStacks ?? 0) > 0;
@@ -7204,14 +7205,18 @@ export class FPSEngine {
     const dmgMult = e.armorBonuses.damageMult * (e.atkWeakTimer > 0 ? e.atkWeakMult : 1.0);
     const origin = new THREE.Vector3(e.pos.x, e.pos.y + e.rig.height * 0.65, e.pos.z);
     const baseDir = _v1.copy(targetPos).sub(origin).normalize();
-    if (
-      this.isSakuraAntiAssistActive() &&
+    const hostileAimedAtPlayer =
       this.isHostile(e.id, e.team, 0, 1) &&
-      Math.hypot(targetPos.x - this.playerPos.x, targetPos.z - this.playerPos.z) < 0.9
-    ) {
+      Math.hypot(targetPos.x - this.playerPos.x, targetPos.z - this.playerPos.z) < 0.9;
+    if (hostileAimedAtPlayer && this.isSakuraAntiAssistActive()) {
       baseDir.x += (Math.random() - 0.5) * 0.14;
       baseDir.y += (Math.random() - 0.5) * 0.06;
       baseDir.z += (Math.random() - 0.5) * 0.14;
+      baseDir.normalize();
+    } else if (hostileAimedAtPlayer && this.getWeaponSetBonuses().crowMomentum) {
+      baseDir.x += (Math.random() - 0.5) * 0.1;
+      baseDir.y += (Math.random() - 0.5) * 0.045;
+      baseDir.z += (Math.random() - 0.5) * 0.1;
       baseDir.normalize();
     }
     const color = new THREE.Color(w.accentColor);
@@ -7948,7 +7953,13 @@ export class FPSEngine {
               } else if (!this.isHostile(p.ownerId, p.ownerTeam, e.id, e.team)) {
                 continue;
               }
-              if (e.netStealth && !e.isAlly) continue;
+              if (
+                e.netStealth &&
+                !e.isAlly &&
+                !(p.ownerId === 0 && !p.visualOnly && this.getWeaponSetBonuses().crowMomentum)
+              ) {
+                continue;
+              }
               _v2.set(e.pos.x, e.pos.y + e.rig.height * 0.56, e.pos.z);
               _v3.copy(_v2).sub(p.pos);
               const dist = _v3.length();
@@ -9520,7 +9531,7 @@ export class FPSEngine {
 
       for (const e of this.enemies) {
         if (e.isDead || e.invulnTimer > 0 || !this.isHostile(0, 1, e.id, e.team)) continue;
-        if (e.netStealth && !e.isAlly) continue;
+        if (e.netStealth && !e.isAlly && !this.getWeaponSetBonuses().crowMomentum) continue;
         _v1.set(e.pos.x, e.pos.y + e.rig.height * 0.55, e.pos.z);
         const d = headOrigin.distanceTo(_v1);
         if (d < bestDist) {
@@ -10090,8 +10101,7 @@ export class FPSEngine {
       noJumpTimer: this.playerNoJumpTimer,
       sakuraSetEquipped: this.getWeaponSetBonuses().sakuraResist,
       sakuraAntiAssistTimer: this.sakuraAntiAssistTimer,
-      crowKillSetEquipped: this.getWeaponSetBonuses().crowMomentum,
-      crowKillBuffTimer: this.crowSetBuffTimer,
+      crowSetEquipped: this.getWeaponSetBonuses().crowMomentum,
       dlxxxviEquipped: this.isDlxxxviEquipped(),
       dlxxxviReviveCooldown: this.dlxxxviReviveCooldown,
       dlxxxviRevivePending: this.dlxxxviRevivePending,
@@ -10261,7 +10271,6 @@ export class FPSEngine {
     this.playerSensDownTimer = 0;
     this.playerWeakTimer = 0;
     this.playerWeakMult = 1;
-    this.crowSetBuffTimer = 0;
     this.cyanSpiritsBuffTimer = 0;
     this.sakuraAntiAssistTimer = 0;
     this.airJumpsLeft = this.armorBonuses.doubleJump ? 1 : 0;
@@ -10343,7 +10352,6 @@ export class FPSEngine {
         this.kills = a.kills;
         this.deaths = a.deaths;
         this.score = a.score;
-        this.crowSetBuffTimer = a.crowBuffTimer ?? 0;
         this.cyanSpiritsBuffTimer = a.cyanSpiritsBuffTimer ?? 0;
         this.fatalDamageCutTimer = a.fatalDamageCutTimer ?? 0;
         this.mpFatalBombCount = a.fatalBombCount ?? 0;
@@ -10400,14 +10408,27 @@ export class FPSEngine {
         const pos = new THREE.Vector3(ax, ay, az);
         rig.root.position.copy(pos);
         rig.root.rotation.y = targetRotY;
-        const hiddenByStealth = Boolean(a.stealth) && !isAlly;
+        const canSeeStealth = this.getWeaponSetBonuses().crowMomentum;
+        const hiddenByStealth = Boolean(a.stealth) && !isAlly && !canSeeStealth;
         const isPseudo = Boolean(a.pseudoStealth) && !a.isDead;
         const shouldShow = !a.isDead && !hiddenByStealth;
         rig.root.visible = shouldShow;
         rig.setStealthOpacity(
-          a.stealth && isAlly ? 0.36 : isPseudo ? (isAlly ? 0.42 : 0.18) : 1.0,
+          a.stealth
+            ? isAlly
+              ? 0.36
+              : canSeeStealth
+              ? 0.58
+              : 1.0
+            : isPseudo
+            ? isAlly
+              ? 0.42
+              : canSeeStealth
+              ? 0.72
+              : 0.18
+            : 1.0,
         );
-        nameplate.sprite.visible = shouldShow && (!isPseudo || isAlly);
+        nameplate.sprite.visible = shouldShow && (canSeeStealth || !isPseudo || isAlly);
         this.scene.add(rig.root);
 
         existing = {
@@ -10427,6 +10448,7 @@ export class FPSEngine {
           netGuarding: Boolean(a.guarding),
           netElectrified: Boolean(a.electrified),
           netAntiAimAssist: Boolean(a.antiAimAssist),
+          netCrowAssistReduce: Boolean(a.crowAssistReduce),
           netDisconnected: Boolean(a.isDisconnected),
           walkPhase: 0,
           nameplate,
@@ -10491,6 +10513,7 @@ export class FPSEngine {
         existing.netGuarding = a.isDead ? false : Boolean(a.guarding);
         existing.netElectrified = a.isDead ? false : Boolean(a.electrified);
         existing.netAntiAimAssist = a.isDead ? false : Boolean(a.antiAimAssist);
+        existing.netCrowAssistReduce = a.isDead ? false : Boolean(a.crowAssistReduce);
         existing.netDisconnected = Boolean(a.isDisconnected);
         if (a.isDead) {
           existing.fatalBombStacks = 0;
@@ -10531,16 +10554,29 @@ export class FPSEngine {
           existing.rig.gunMat.emissive.set(existing.weapon.accentColor);
           existing.rig.setWeaponVisual(existing.weapon.archetype);
         }
-        const hiddenByStealth = existing.netStealth && !isAlly;
+        const canSeeStealth = this.getWeaponSetBonuses().crowMomentum;
+        const hiddenByStealth = existing.netStealth && !isAlly && !canSeeStealth;
         const isPseudo = Boolean(existing.netPseudoStealth);
         const shouldShow = !a.isDead && !hiddenByStealth;
         existing.rig.root.visible = shouldShow;
         existing.rig.setStealthOpacity(
-          existing.netStealth && isAlly ? 0.36 : isPseudo ? (isAlly ? 0.42 : 0.18) : 1.0,
+          existing.netStealth
+            ? isAlly
+              ? 0.36
+              : canSeeStealth
+              ? 0.58
+              : 1.0
+            : isPseudo
+            ? isAlly
+              ? 0.42
+              : canSeeStealth
+              ? 0.72
+              : 0.18
+            : 1.0,
         );
         existing.rig.guardShield.visible = shouldShow && Boolean(existing.netGuarding);
         if (existing.nameplate) {
-          existing.nameplate.sprite.visible = shouldShow && (!isPseudo || isAlly);
+          existing.nameplate.sprite.visible = shouldShow && (canSeeStealth || !isPseudo || isAlly);
           existing.nameplate.update(
             labelName,
             a.maxHp > 0 ? a.hp / a.maxHp : 0,
@@ -10689,7 +10725,6 @@ export class FPSEngine {
       this.playerSensDownTimer = 0;
       this.playerWeakTimer = 0;
       this.playerWeakMult = 1;
-      this.crowSetBuffTimer = 0;
       this.cyanSpiritsBuffTimer = 0;
       this.sakuraAntiAssistTimer = 0;
       this.fatalDamageCutTimer = 0;
@@ -10758,7 +10793,6 @@ export class FPSEngine {
       this.playerSensDownTimer = 0;
       this.playerWeakTimer = 0;
       this.playerWeakMult = 1;
-      this.crowSetBuffTimer = 0;
       this.cyanSpiritsBuffTimer = 0;
       this.sakuraAntiAssistTimer = 0;
       this.fatalDamageCutTimer = 0;

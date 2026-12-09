@@ -137,6 +137,14 @@ export interface WeaponDef {
   description: string;
 }
 
+export type WeaponUnlockMethod = 'starter' | 'purchase' | 'chest';
+
+export interface WeaponAcquisitionInfo {
+  method: WeaponUnlockMethod;
+  steelCost: number;
+  diamondCost: number;
+}
+
 export interface SlotMetadata {
   slot: WeaponSlotId;
   category: WeaponCategoryKey;
@@ -210,6 +218,19 @@ export interface ArmorBonusTotals {
 export interface PlayerCurrency {
   diamonds: number;
   steel: number;
+  coupons: number;
+}
+
+export type WeaponChestReward =
+  | { kind: 'weapon'; weapon: WeaponDef }
+  | { kind: 'diamonds'; amount: number }
+  | { kind: 'coupons'; amount: number }
+  | { kind: 'steel'; amount: number };
+
+export interface WeaponTraderState {
+  periodIndex: number;
+  weaponIds: string[];
+  rerollsUsed: number;
 }
 
 export type GadgetSlotId = 1 | 2;
@@ -411,8 +432,7 @@ export interface HudSnapshot {
   noJumpTimer?: number;
   sakuraSetEquipped?: boolean;
   sakuraAntiAssistTimer?: number;
-  crowKillSetEquipped?: boolean;
-  crowKillBuffTimer?: number;
+  crowSetEquipped?: boolean;
   dlxxxviEquipped?: boolean;
   dlxxxviReviveCooldown?: number;
   dlxxxviRevivePending?: boolean;

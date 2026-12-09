@@ -188,7 +188,7 @@ export const HUD: React.FC<HUDProps> = ({
         hud.orbitShieldTimer > 0.05 ||
         hud.overdriveTimer > 0.05 ||
         hud.sakuraSetEquipped ||
-        hud.crowKillSetEquipped ||
+        hud.crowSetEquipped ||
         hud.prototypeSetEquipped ||
         hud.cyanSpiritsEquipped ||
         hud.fatalErrorEquipped ||
@@ -259,15 +259,11 @@ export const HUD: React.FC<HUDProps> = ({
               プロトタイプ共鳴 · ガード+1.0s & 100%ダメージ反射
             </div>
           )}
-          {(hud.crowKillBuffTimer ?? 0) > 0.05 ? (
-            <div className="px-2.5 py-0.5 rounded-lg bg-[#140e24]/95 border-2 border-violet-400 text-violet-100 text-[11px] font-mono-num font-bold shadow-[0_0_14px_rgba(167,139,250,0.45)] whitespace-nowrap">
-              黒鴉王手 · 速度+30% / 被ダメ30%軽減 · {(hud.crowKillBuffTimer ?? 0).toFixed(1)}s
+          {hud.crowSetEquipped && (
+            <div className="px-2.5 py-0.5 rounded-lg bg-[#140e24]/95 border border-violet-400/85 text-violet-100 text-[11px] font-mono-num font-bold shadow-[0_0_12px_rgba(167,139,250,0.4)] whitespace-nowrap">
+              黒茨の姫 · 常時：敵透明化視認 / 敵エイムアシスト大幅減少
             </div>
-          ) : hud.crowKillSetEquipped ? (
-            <div className="px-2.5 py-0.5 rounded-lg bg-[#0d101b]/90 border border-slate-500/70 text-slate-300 text-[11px] font-mono-num font-semibold shadow-md whitespace-nowrap">
-              黒鴉王手 · キル時10s強化待機
-            </div>
-          ) : null}
+          )}
           {(hud.cyanSpiritsBuffTimer ?? 0) > 0.05 ? (
             <div className="px-2.5 py-0.5 rounded-lg bg-[#061c26]/95 border-2 border-cyan-400 text-cyan-100 text-[11px] font-mono-num font-bold shadow-[0_0_14px_rgba(34,211,238,0.45)] whitespace-nowrap">
               蒼精覚醒 · 速度+25% / 攻撃+20% · {(hud.cyanSpiritsBuffTimer ?? 0).toFixed(1)}s

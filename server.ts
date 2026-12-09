@@ -121,7 +121,6 @@ interface ServerPlayer {
   guardCooldown: number;
   lastStateAt: number;
   orbitShield: boolean;
-  crowBuffTimer: number;
   cyanSpiritsBuffTimer: number;
   antiAimAssist: boolean;
   dlxxxviReviveCooldown: number;
@@ -444,11 +443,11 @@ function toActorList(room: ServerRoom): MpNetActorState[] {
       orbitShield: !p.isDead && p.orbitShield,
       guarding: !p.isDead && p.guardTimer > 0,
       electrified: !p.isDead && p.electrifiedTimer > 0 && p.electrifiedWeaponId === p.weaponId,
-      crowBuffTimer: p.isDead ? 0 : p.crowBuffTimer,
       cyanSpiritsBuffTimer: p.isDead ? 0 : p.cyanSpiritsBuffTimer,
       fatalDamageCutTimer: p.isDead ? 0 : p.fatalDamageCutTimer,
       fatalBombCount: getTotalPlantedBombs(room, p.id),
       antiAimAssist: !p.isDead && p.antiAimAssist,
+      crowAssistReduce: !p.isDead && computeWeaponSetBonuses(p.loadoutIds).crowMomentum,
       weaponId: p.weaponId,
       archetype: 'trooper',
       armorLoadout: p.armorLoadout,
@@ -707,7 +706,6 @@ function startMatch(room: ServerRoom) {
     p.guardCooldown = 0;
     p.lastStateAt = Date.now();
     p.orbitShield = false;
-    p.crowBuffTimer = 0;
     p.cyanSpiritsBuffTimer = 0;
     p.antiAimAssist = false;
     p.dlxxxviReviveCooldown = 0;
@@ -991,9 +989,6 @@ function awardKill(room: ServerRoom, attackerId: string, isHeadshot: boolean, sc
     p.kills += 1;
     p.score += pts;
     const killerSets = computeWeaponSetBonuses(p.loadoutIds);
-    if (killerSets.crowMomentum) {
-      p.crowBuffTimer = 10.0;
-    }
     if (killerSets.cyanSpirits) {
       p.hp = Math.min(p.maxHp, p.hp + 30);
       p.shield = Math.min(p.maxShield, p.shield + 50);
@@ -1158,9 +1153,6 @@ function applyDamageToPlayer(
   if (victim.orbitShield && !isBurn) {
     finalDmg = Math.max(1, Math.round(finalDmg * 0.45));
   }
-  if (victim.crowBuffTimer > 0) {
-    finalDmg = Math.max(1, Math.round(finalDmg * 0.7));
-  }
   if (victim.fatalDamageCutTimer > 0) {
     finalDmg = Math.max(1, Math.round(finalDmg * 0.6));
   }
@@ -1289,7 +1281,6 @@ function applyDamageToPlayer(
     victim.guardTimer = 0;
     victim.guardCooldown = 0;
     victim.orbitShield = false;
-    victim.crowBuffTimer = 0;
     victim.cyanSpiritsBuffTimer = 0;
     victim.fatalDamageCutTimer = 0;
     victim.fatalBombsByAttacker = {};
@@ -1557,7 +1548,6 @@ function handlePlayerVoidFall(room: ServerRoom, player: ServerPlayer) {
   player.guardTimer = 0;
   player.guardCooldown = 0;
   player.orbitShield = false;
-  player.crowBuffTimer = 0;
   player.cyanSpiritsBuffTimer = 0;
   player.fatalDamageCutTimer = 0;
   player.fatalBombsByAttacker = {};
@@ -1720,9 +1710,6 @@ function tickRoom(room: ServerRoom, dt: number) {
     if (p.electrifiedTimer > 0) {
       p.electrifiedTimer = Math.max(0, p.electrifiedTimer - dt);
       if (p.electrifiedTimer <= 0) p.electrifiedWeaponId = null;
-    }
-    if (p.crowBuffTimer > 0) {
-      p.crowBuffTimer = Math.max(0, p.crowBuffTimer - dt);
     }
     if (p.cyanSpiritsBuffTimer > 0) {
       p.cyanSpiritsBuffTimer = Math.max(0, p.cyanSpiritsBuffTimer - dt);
@@ -2274,7 +2261,11 @@ function tickRoom(room: ServerRoom, dt: number) {
           duelAccMult *
           (b.sensDownTimer > 0 ? 0.52 : 1) *
           (b.softBlindTimer > 0 ? 0.72 : 1) *
-          (bestTarget.kind === 'player' && bestTarget.ref.antiAimAssist ? 0.65 : 1),
+          (bestTarget.kind === 'player' && bestTarget.ref.antiAimAssist
+            ? 0.65
+            : bestTarget.kind === 'player' && computeWeaponSetBonuses(bestTarget.ref.loadoutIds).crowMomentum
+            ? 0.72
+            : 1),
       );
 
       const didHit = hasLoS && dist3d <= effectiveRange + 2 && Math.random() <= hitChance;
@@ -2802,7 +2793,6 @@ async function bootstrap() {
           guardCooldown: 0,
           lastStateAt: Date.now(),
           orbitShield: false,
-          crowBuffTimer: 0,
           cyanSpiritsBuffTimer: 0,
           antiAimAssist: false,
           dlxxxviReviveCooldown: 0,
@@ -2983,7 +2973,6 @@ async function bootstrap() {
           guardCooldown: 0,
           lastStateAt: Date.now(),
           orbitShield: false,
-          crowBuffTimer: 0,
           cyanSpiritsBuffTimer: 0,
           antiAimAssist: false,
           dlxxxviReviveCooldown: 0,
