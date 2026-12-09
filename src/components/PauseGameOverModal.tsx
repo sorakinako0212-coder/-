@@ -8,9 +8,11 @@ import {
   ShoppingBag,
   Sliders,
   SlidersHorizontal,
+  Sparkles,
   Trophy,
   Users,
 } from 'lucide-react';
+import { EXP_CHEST_COST } from '../data/weapons';
 import { MatchResultStats } from '../types/game';
 
 interface PauseModalProps {
@@ -121,6 +123,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
 
 interface GameOverModalProps {
   stats: MatchResultStats;
+  currentExp: number;
   onRetry: () => void;
   onReturnRoomLobby?: () => void;
   onOpenArmory: () => void;
@@ -130,6 +133,7 @@ interface GameOverModalProps {
 
 export const GameOverModal: React.FC<GameOverModalProps> = ({
   stats,
+  currentExp,
   onRetry,
   onReturnRoomLobby,
   onOpenArmory,
@@ -141,6 +145,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   const isDraw = stats.outcome === 'draw';
   const rewardDiamonds = stats.rewardDiamonds ?? 0;
   const rewardSteel = stats.rewardSteel ?? 0;
+  const rewardExp = stats.rewardExp ?? 0;
   const myTeamLabel = (stats.localTeam ?? 1) === 1 ? 'BLUE' : 'RED';
   const oppTeamLabel = (stats.localTeam ?? 1) === 1 ? 'RED' : 'BLUE';
 
@@ -334,21 +339,49 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
         )}
 
         {/* Earned Currency Rewards */}
-        {(rewardDiamonds > 0 || rewardSteel > 0) && (
-          <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg bg-[#091220] border border-cyan-500/35">
-            <span className="text-xs font-bold text-slate-200">
-              {isVictory ? '勝利報酬を獲得！' : '戦闘報酬を獲得'}
-            </span>
-            <div className="flex items-center gap-4 font-mono-num text-sm font-bold">
-              <span className="flex items-center gap-1.5 text-cyan-300">
-                <Gem className="w-4 h-4 text-cyan-400" />
-                +{rewardDiamonds} ダイヤ
+        {(rewardDiamonds > 0 || rewardSteel > 0 || rewardExp > 0) && (
+          <div className="px-3.5 py-2.5 rounded-lg bg-[#091220] border border-cyan-500/35 space-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-bold text-slate-200">
+                {isVictory ? '勝利報酬を獲得！' : '戦闘報酬を獲得'}
               </span>
-              <span className="flex items-center gap-1.5 text-amber-300">
-                <Anvil className="w-4 h-4 text-amber-400" />
-                +{rewardSteel} 鍛造鋼
-              </span>
+              <div className="flex flex-wrap items-center gap-3.5 font-mono-num text-sm font-bold">
+                {rewardDiamonds > 0 && (
+                  <span className="flex items-center gap-1.5 text-cyan-300">
+                    <Gem className="w-4 h-4 text-cyan-400" />
+                    +{rewardDiamonds} ダイヤ
+                  </span>
+                )}
+                {rewardSteel > 0 && (
+                  <span className="flex items-center gap-1.5 text-amber-300">
+                    <Anvil className="w-4 h-4 text-amber-400" />
+                    +{rewardSteel} 鍛造鋼
+                  </span>
+                )}
+                {rewardExp > 0 && (
+                  <span className="flex items-center gap-1.5 text-violet-300">
+                    <Sparkles className="w-4 h-4 text-violet-400" />
+                    +{rewardExp} EXP
+                  </span>
+                )}
+              </div>
             </div>
+            {rewardExp > 0 && (
+              <div className="flex items-center justify-between text-[11px] font-mono-num pt-1 border-t border-slate-800/80">
+                <span className="text-slate-400">
+                  ピックアップチェスト進捗 ({currentExp.toLocaleString()} / {EXP_CHEST_COST} EXP)
+                </span>
+                {currentExp >= EXP_CHEST_COST ? (
+                  <span className="text-amber-300 font-bold">
+                    ホーム画面で開封可能！
+                  </span>
+                ) : (
+                  <span className="text-violet-300">
+                    あと {EXP_CHEST_COST - currentExp} EXP
+                  </span>
+                )}
+              </div>
+            )}
           </div>
         )}
 

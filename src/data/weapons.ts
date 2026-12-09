@@ -1934,6 +1934,15 @@ export const CHEST_WEAPONS: WeaponDef[] = WEAPONS.filter(
 export const DIAMOND_CHEST_DIAMOND_COST = 25;
 export const WEAPON_COUPON_EXCHANGE_COST = 100;
 
+export const EXP_CHEST_COST = 250;
+export const EXP_PICKUP_SLOTS = 3;
+export const EXP_REWARD_VICTORY = 50;
+export const EXP_REWARD_DEFEAT = 25;
+
+export const PICKUP_ELIGIBLE_WEAPONS: WeaponDef[] = WEAPONS.filter(
+  (w) => !STARTER_WEAPON_SET.has(w.id),
+);
+
 /**
  * Ultra-strong ("めっちゃ強い武器") apex ☆5 weapons excluded from 100-coupon direct exchange.
  */

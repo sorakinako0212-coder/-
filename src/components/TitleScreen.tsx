@@ -3,10 +3,12 @@ import {
   Anvil,
   Crosshair,
   Gem,
+  Package,
   Shield,
   ShoppingBag,
   Sliders,
   SlidersHorizontal,
+  Sparkles,
   Ticket,
   Users,
   Volume2,
@@ -14,18 +16,21 @@ import {
   X,
 } from 'lucide-react';
 import { ARENA_STAGES } from '../data/arenaLayout';
+import { EXP_CHEST_COST, EXP_PICKUP_SLOTS, WEAPON_BY_ID } from '../data/weapons';
 import { ArenaStageId, GameMode, PlayerCurrency } from '../types/game';
 
 interface TitleScreenProps {
   gameMode: GameMode;
   stageId: ArenaStageId;
   currency: PlayerCurrency;
+  pickupWeaponIds: string[];
   apologyWeapons: string[] | null;
   onDismissApology: () => void;
   onSelectGameMode: (mode: GameMode) => void;
   onSelectStage: (stageId: ArenaStageId) => void;
   onStart: () => void;
   onOpenMultiplayer: () => void;
+  onOpenExpChest: () => void;
   onOpenArmory: () => void;
   onOpenShop: () => void;
   onOpenSettings: () => void;
@@ -43,18 +48,25 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   gameMode,
   stageId,
   currency,
+  pickupWeaponIds,
   apologyWeapons,
   onDismissApology,
   onSelectGameMode,
   onSelectStage,
   onStart,
   onOpenMultiplayer,
+  onOpenExpChest,
   onOpenArmory,
   onOpenShop,
   onOpenSettings,
   muted,
   onToggleMute,
 }) => {
+  const expReady = currency.exp >= EXP_CHEST_COST;
+  const expPct = Math.min(100, Math.round((currency.exp / EXP_CHEST_COST) * 100));
+  const pickupNames = pickupWeaponIds
+    .map((id) => WEAPON_BY_ID[id]?.jpName)
+    .filter((name): name is string => Boolean(name));
   return (
     <div className="fixed inset-0 z-20 flex flex-col justify-between p-4 sm:p-6 md:p-10 [@media(max-height:520px)]:p-3 [@media(max-height:520px)]:px-[max(1rem,env(safe-area-inset-left))] pointer-events-auto bg-gradient-to-t from-[#090d14]/88 via-[#090d14]/25 to-[#090d14]/65 overflow-y-auto touch-pan-y">
       {/* Top minimal utility bar */}
@@ -86,6 +98,11 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             <span className="flex items-center gap-1 text-emerald-300 font-bold" title="ウェポンクーポン">
               <Ticket className="w-3.5 h-3.5 text-emerald-400" />
               <span>{currency.coupons.toLocaleString()}</span>
+            </span>
+            <span className="text-slate-700">|</span>
+            <span className="flex items-center gap-1 text-violet-300 font-bold" title="EXP（250でピックアップチェスト）">
+              <Sparkles className="w-3.5 h-3.5 text-violet-400" />
+              <span>{currency.exp}/{EXP_CHEST_COST}</span>
             </span>
           </button>
           <button
@@ -283,6 +300,52 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             <span>ショップ・装備</span>
           </button>
         </div>
+
+        {/* EXP Pickup Weapon Chest Banner */}
+        <button
+          type="button"
+          onClick={onOpenExpChest}
+          className={`mt-3 [@media(max-height:520px)]:mt-2 w-full max-w-xl p-3 [@media(max-height:520px)]:p-2 rounded-xl border text-left transition-colors pointer-events-auto cursor-pointer ${
+            expReady
+              ? 'bg-gradient-to-r from-violet-950/90 via-[#151332]/95 to-amber-950/60 border-violet-400 shadow-lg shadow-violet-500/20 hover:border-amber-300'
+              : 'bg-[#0f172a]/90 border-violet-500/40 hover:border-violet-400/80'
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <Package className={`w-4 h-4 shrink-0 ${expReady ? 'text-amber-300' : 'text-violet-400'}`} />
+              <span className="text-xs sm:text-sm font-bold text-white truncate">
+                EXP ピックアップウェポンチェスト
+              </span>
+              {expReady && (
+                <span className="px-2 py-0.5 rounded bg-amber-400 text-slate-950 text-[10px] font-bold whitespace-nowrap">
+                  開封可能！
+                </span>
+              )}
+            </div>
+            <span className="text-xs font-mono-num font-bold text-violet-300">
+              EXP {currency.exp.toLocaleString()} / {EXP_CHEST_COST}
+            </span>
+          </div>
+          <div className="mt-1.5 h-1.5 rounded-full bg-slate-900 overflow-hidden">
+            <div
+              className={`h-full rounded-full transition-all ${
+                expReady ? 'bg-gradient-to-r from-violet-400 to-amber-400' : 'bg-violet-500'
+              }`}
+              style={{ width: `${expPct}%` }}
+            />
+          </div>
+          <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <span className="text-slate-300 truncate">
+              {pickupNames.length > 0
+                ? `ピックアップ(${pickupNames.length}/${EXP_PICKUP_SLOTS}): ${pickupNames.join(' · ')}`
+                : `ピックアップ武器を${EXP_PICKUP_SLOTS}つ選択可能（クリックして設定）`}
+            </span>
+            <span className="text-violet-300 font-semibold shrink-0">
+              チーム戦・デスマッチで獲得
+            </span>
+          </div>
+        </button>
 
         <div className="mt-5 [@media(max-height:520px)]:mt-2.5 grid grid-cols-3 sm:grid-cols-6 gap-2 max-w-xl">
           {[

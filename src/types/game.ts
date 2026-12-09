@@ -219,10 +219,11 @@ export interface PlayerCurrency {
   diamonds: number;
   steel: number;
   coupons: number;
+  exp: number;
 }
 
 export type WeaponChestReward =
-  | { kind: 'weapon'; weapon: WeaponDef }
+  | { kind: 'weapon'; weapon: WeaponDef; isPickup?: boolean }
   | { kind: 'diamonds'; amount: number }
   | { kind: 'coupons'; amount: number }
   | { kind: 'steel'; amount: number };
@@ -369,6 +370,7 @@ export interface MatchResultStats {
   scoreboard: ScoreboardEntry[];
   rewardDiamonds?: number;
   rewardSteel?: number;
+  rewardExp?: number;
   duelBotLevel?: number;
   duelMimicStyle?: string;
 }
